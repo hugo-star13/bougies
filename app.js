@@ -15,7 +15,7 @@ const TEXTES = {
     cire: 'Cire', parfumTotal: 'Parfum', dont: 'dont', total: 'Total',
     duPoidsTotal: 'du poids total', duMelange: 'du mélange',
     melangeFaux: s => `Le mélange fait ${s} % au lieu de 100 % : vérifiez la formule.`,
-    couches: 'Couches', parPot: 'Par pot', meche: 'Mèche', design: 'Design', prochaineFois: 'La prochaine fois',
+    couches: 'Couches', parPot: 'Par pot', parTaille: 'Détail par taille de pot', pourTaille: 'Pour', meche: 'Mèche', design: 'Design', prochaineFois: 'La prochaine fois',
     rappelJamais: 'Aucune sauvegarde pour l’instant.',
     rappelJours: j => `Dernière sauvegarde il y a ${j} jours.`,
     rappelTexte: 'Pensez à sauvegarder vos formules.', sauvegarder: 'Sauvegarder',
@@ -163,7 +163,7 @@ const TEXTES = {
     cire: 'Wax', parfumTotal: 'Scent', dont: 'of which', total: 'Total',
     duPoidsTotal: 'of total weight', duMelange: 'of the blend',
     melangeFaux: s => `The blend adds up to ${s} % instead of 100 %: check the recipe.`,
-    couches: 'Layers', parPot: 'Per jar', meche: 'Wick', design: 'Design', prochaineFois: 'Next time',
+    couches: 'Layers', parPot: 'Per jar', parTaille: 'Breakdown by jar size', pourTaille: 'For', meche: 'Wick', design: 'Design', prochaineFois: 'Next time',
     rappelJamais: 'No backup yet.',
     rappelJours: j => `Last backup ${j} days ago.`,
     rappelTexte: 'Remember to back up your recipes.', sauvegarder: 'Back up',
@@ -846,6 +846,22 @@ function recapFournee(lots) {
     <table class="result">${lots.map(x => `<tr><td>${pastilleLot(x)} ${esc(x.f.nom)}</td><td class="num">${lignesLot(x)}</td></tr>`).join('')}</table></details>`;
 }
 
+// Quand une recette est coulée dans plusieurs tailles de pot : la part de cire, de parfum
+// et de chaque senteur qui revient à chaque taille, pour savoir à quoi sert chaque calcul.
+function detailParTaille(f, lignes) {
+  if (lignes.length < 2) return '';
+  return `<div class="par-taille"><p class="surtitre">${t('parTaille')}</p>${lignes.map(l => {
+    const r = calculer(f, l.p * l.n);
+    return `<div class="taille"><h5>${t('pourTaille')} <strong>${l.n} × ${esc(nomLigne(l))}</strong> <span class="pct">${grammes(l.p * l.n)}</span></h5>
+      <table class="result petit">
+        <tr><td>${esc(f.cire || t('cire'))}</td><td class="num">${grammes(r.cire)}</td></tr>
+        <tr><td>${t('parfumTotal')}</td><td class="num">${grammes(r.parfum)}</td></tr>
+        ${r.lignes.map(x => `<tr class="sous"><td>${esc(x.nom)}</td><td class="num">${grammes(x.g)}</td></tr>`).join('')}
+        ${r.colorants.map(x => `<tr><td>${esc(x.nom)}</td><td class="num">${grammes(x.g)}</td></tr>`).join('')}
+      </table></div>`;
+  }).join('')}</div>`;
+}
+
 function afficherFournee(zone, lots) {
   zone.classList.toggle('colle', lots.length <= 3);
   const total = lots.reduce((s, x) => s + x.poids, 0), nb = lots.reduce((s, x) => s + x.nb, 0);
@@ -862,7 +878,7 @@ function afficherFournee(zone, lots) {
         <tr><td>${t('parfumTotal')}<span class="pct">${pourcent(nombre(x.f.dosage))}</span></td><td class="num">${grammes(r.parfum)}</td></tr>
         ${r.lignes.map(l => `<tr class="sous"><td>${esc(l.nom)}<span class="pct">${pourcent(l.pct)}</span></td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
         ${r.colorants.map(l => `<tr><td>${esc(l.nom)}</td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
-      </table></div>`; }).join('')}
+      </table>${detailParTaille(x.f, x.lignes)}</div>`; }).join('')}
     <button class="primary large" data-action="fabriquer">${t('fabriquer')}</button>
     ${coutFournee(lots)}`;
   const zoneNotes = document.getElementById('notes-recette');
@@ -893,7 +909,7 @@ function etapesFournee(lots) {
   etapes.push({ titre: titreTemp('pot', v => t('etPot', v)), detail: liste(lots.flatMap(x => x.lignes.map(l => [`${pastilleLot(x)} ${l.n} × ${esc(nomLigne(l))}`, '']))) });
   etapes.push({ titre: t('etPeserCire'), detail: [...cires].map(([nom, v]) => liste([[`<strong>${esc(nom)}</strong>${v.length > 1 ? ' <span class="pct">' + t('enUneFoisPour', v.map(([x]) => x.lettre).join(' + ')) + '</span>' : ' ' + pastilleLot(v[0][0])}`, `<strong>${grammes(v.reduce((s, y) => s + y[1], 0))}</strong>`]])).join('') });
   etapes.push({ titre: titreTemp('fonte', v => t('etFondre', v)), detail: partage ? '' : `<p class="muted">${t('uneCasserole')}</p>` });
-  etapes.push({ titre: t('etPeserParfums'), detail: lots.map((x, k) => `<h4>${pastilleLot(x)} ${esc(x.f.nom)}</h4>` + liste([...calc[k].lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, grammes(l.g)]), [`<strong>${t('total')}</strong>`, grammes(calc[k].parfum)]])).join('') });
+  etapes.push({ titre: t('etPeserParfums'), detail: lots.map((x, k) => `<h4>${pastilleLot(x)} ${esc(x.f.nom)}</h4>` + liste([...calc[k].lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, grammes(l.g)]), [`<strong>${t('total')}</strong>`, grammes(calc[k].parfum)]]) + detailParTaille(x.f, x.lignes)).join('') });
   if (partage) etapes.push({ titre: t('etPartager'), detail: liste(lots.map((x, k) => [`${pastilleLot(x)} ${esc(x.f.nom)}`, grammes(calc[k].cire)])) });
   lots.forEach((x, k) => {
     const tp = tpDe(x.f), r = calc[k], couches = (x.f.couches || []).filter(c => c.nom || c.pct);
@@ -979,6 +995,7 @@ function afficherResultat() {
         return `<tr><td>${esc(c.nom)}<span class="pct">${pourcent(nombre(c.pct))}</span></td>
           <td class="num">${grammes(p)} <span class="pct">(${t('cire').toLowerCase()} ${grammes(partCire(f, p))})</span></td></tr>`;
       }).join('')}</table>` : ''}
+    ${detailParTaille(f, lignes)}
     ${plusieursPots ? `<h3>${t('parPot')}</h3><table class="result petit">
       ${lignes.map(l => {
         const rp = calculer(f, l.p);
@@ -1936,7 +1953,7 @@ function etapesFabrication(f, lignes) {
     detail: (r.colorants.length ? liste(r.colorants.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g])) : '')
       + (f.design ? `<p class="muted">${esc(f.design)}</p>` : ''),
   });
-  etapes.push({ titre: t('etPeserParfum'), detail: liste([...r.lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g]), [`<strong>${t('total')}</strong>`, r.parfum]]) });
+  etapes.push({ titre: t('etPeserParfum'), detail: liste([...r.lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g]), [`<strong>${t('total')}</strong>`, r.parfum]]) + detailParTaille(f, lignes) });
   if (couches.length > 1) etapes.push({ titre: t('etRepartir'), detail: liste(couches.map(c => [esc(c.nom), r.parfum * nombre(c.pct) / 100])) });
   etapes.push({ titre: t('etParfum', tp.parfum) });
   etapes.push({

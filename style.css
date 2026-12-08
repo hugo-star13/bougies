@@ -438,3 +438,13 @@ h4.titre-lot { margin: 14px 0 2px; font-size: 16px; font-weight: 800; }
 .recap-fournee .modele strong { font-size: 19px; }
 .recap-fab .recap-fournee { margin-top: 0; border-top: none; }
 .recap-fab .recap-fournee summary { color: var(--ink); }
+
+/* Détail d'une recette coulée dans plusieurs tailles de pot */
+.par-taille { margin-top: 14px; }
+.par-taille .surtitre { margin-bottom: 4px; }
+.par-taille .taille { margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--accent-soft); }
+.par-taille h5 { margin: 6px 0 2px; font-size: 16px; font-weight: 600; }
+.par-taille h5 strong { font-weight: 800; }
+.par-taille h5 .pct { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.par-taille table.result td { padding: 5px 4px; font-size: 16px; }
+.par-taille table.result tr.sous td:first-child { padding-left: 18px; color: var(--muted); }
