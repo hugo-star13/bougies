@@ -429,3 +429,12 @@ h4.titre-lot { margin: 14px 0 2px; font-size: 16px; font-weight: 800; }
 .visionneuse .fenetre > label:first-of-type { margin-top: 0; }
 .bloc-lot table.pesee tr.sous td:first-child { padding-left: 16px; }
 .repli summary span { min-width: 0; }
+
+/* Récapitulatif d'une fournée : nombre de bougies par recette et par pot */
+.recap-fournee { margin-top: 4px; }
+.recap-fournee table.result td { font-size: 17px; padding: 8px 4px; vertical-align: top; }
+.recap-fournee td.num { white-space: normal; }
+.recap-fournee .modele { display: block; white-space: nowrap; }
+.recap-fournee .modele strong { font-size: 19px; }
+.recap-fab .recap-fournee { margin-top: 0; border-top: none; }
+.recap-fab .recap-fournee summary { color: var(--ink); }

@@ -63,7 +63,7 @@ const TEXTES = {
     tVendues: 'Vendues', tDepuisDebut: 'depuis le début', tEncaisse: 'Encaissé', tTotalVentes: 'total des ventes',
     tVentesRecettes: 'ventes et recettes', tAchatsDepenses: 'achats et dépenses', tSoldeNeg: 'dépensé en plus des ventes', tSoldePos: 'gagné en plus des dépenses',
     autreRecette: '+ Autre recette dans la même fournée', retirerRecette: 'Retirer cette recette',
-    fourneeDe: n => `Fournée de ${n} recettes`, fabricationDe: n => `${n} recettes`, fondreEnUneFois: 'à fondre en une fois', saPart: 'sa part',
+    fourneeDe: n => `Fournée de ${n} recettes`, recapFournee: 'Bougies à faire', fabricationDe: n => `${n} recettes`, fondreEnUneFois: 'à fondre en une fois', saPart: 'sa part',
     enUneFoisPour: l => `en une fois, pour ${l}`, uneCasserole: 'Une casserole par cire.',
     etPeserParfums: 'Pendant que la cire fond : peser les parfums, un verre par recette',
     etPartager: 'Partager la cire fondue : un pichet par recette',
@@ -211,7 +211,7 @@ const TEXTES = {
     tVendues: 'Sold', tDepuisDebut: 'since the start', tEncaisse: 'Received', tTotalVentes: 'total sales',
     tVentesRecettes: 'sales and income', tAchatsDepenses: 'purchases and expenses', tSoldeNeg: 'spent beyond sales', tSoldePos: 'earned beyond expenses',
     autreRecette: '+ Another recipe in the same batch', retirerRecette: 'Remove this recipe',
-    fourneeDe: n => `Batch of ${n} recipes`, fabricationDe: n => `${n} recipes`, fondreEnUneFois: 'melt in one go', saPart: 'its share',
+    fourneeDe: n => `Batch of ${n} recipes`, recapFournee: 'Candles to make', fabricationDe: n => `${n} recipes`, fondreEnUneFois: 'melt in one go', saPart: 'its share',
     enUneFoisPour: l => `in one go, for ${l}`, uneCasserole: 'One pan per wax.',
     etPeserParfums: 'While the wax melts: weigh the scents, one glass per recipe',
     etPartager: 'Split the melted wax: one jug per recipe',
@@ -828,8 +828,8 @@ function vueCalcul() {
   afficherResultat();
 }
 
-// Une fournée = une ou plusieurs recettes, chacune avec ses pots. Lettres A, B, C pour s'y retrouver.
-const LETTRES = 'ABCDEF';
+// Une fournée = une ou plusieurs recettes (15 au plus), chacune avec ses pots. Lettres A, B, C… pour s'y retrouver.
+const LETTRES = 'ABCDEFGHIJKLMNO';
 const lotUi = k => k ? etat.ui.autres[k - 1] : etat.ui;
 function lotsDe(src) {
   return [{ formule: src.formule, lignes: src.lignes }, ...(src.autres || [])]
@@ -839,12 +839,22 @@ function lotsDe(src) {
 }
 const pastilleLot = lot => `<span class="lettre l${lot.lettre}">${lot.lettre}</span>`;
 
+// Ce qu'on fabrique : pour chaque recette, combien de bougies dans chaque pot ou moule.
+const lignesLot = lot => lot.lignes.map(l => `<span class="modele"><strong>${l.n}</strong> × ${esc(nomLigne(l))}</span>`).join('');
+function recapFournee(lots) {
+  return `<details class="repli recap-fournee" open><summary><span>${t('recapFournee')}</span><strong>${t('bougies', lots.reduce((s, x) => s + x.nb, 0))}</strong></summary>
+    <table class="result">${lots.map(x => `<tr><td>${pastilleLot(x)} ${esc(x.f.nom)}</td><td class="num">${lignesLot(x)}</td></tr>`).join('')}</table></details>`;
+}
+
 function afficherFournee(zone, lots) {
+  zone.classList.toggle('colle', lots.length <= 3);
   const total = lots.reduce((s, x) => s + x.poids, 0), nb = lots.reduce((s, x) => s + x.nb, 0);
   const cires = {};
   lots.forEach(x => { const r = calculer(x.f, x.poids); const nom = x.f.cire || t('cire'); cires[nom] = (cires[nom] || 0) + r.cire; });
   zone.innerHTML = `<p class="surtitre">${t('aPeser')}</p>
     <h3 class="titre-resultat">${t('fourneeDe', lots.length)}<span>${t('bougies', nb)} · ${grammes(total)}</span></h3>
+    ${recapFournee(lots)}
+    ${lots.length > 3 ? `<button class="primary" data-action="fabriquer" style="width:100%;margin:4px 0 14px">${t('fabriquer')}</button>` : ''}
     <table class="result pesee">${Object.entries(cires).map(([nom, g]) => `<tr class="fort"><td>${esc(nom)}<span class="pct">${t('fondreEnUneFois')}</span></td><td class="num">${grammes(g)}</td></tr>`).join('')}</table>
     ${lots.map(x => { const r = calculer(x.f, x.poids); return `<div class="bloc-lot"><h4>${pastilleLot(x)} ${esc(x.f.nom)} <span class="pct">${x.lignes.map(l => `${l.n} × ${esc(nomLigne(l))}`).join(', ')}</span></h4>
       <table class="result pesee">
@@ -904,7 +914,8 @@ function vueFournee(fab, lots) {
   const courante = etapes.findIndex((_, k) => !fab.coches[k]);
   app.innerHTML = `
     <h2>${t('fabrication')} : ${t('fabricationDe', lots.length)}</h2>
-    <p class="muted">${lots.map(x => `${pastilleLot(x)} ${esc(x.f.nom)} <span class="pct">${t('bougies', x.nb)}</span>`).join(' &nbsp; ')} · <span id="progression">${t('etapesFaites', faites, etapes.length)}</span></p>
+    <p class="muted"><span id="progression">${t('etapesFaites', faites, etapes.length)}</span></p>
+    <div class="card recap-fab">${recapFournee(lots)}</div>
     ${lots.some(x => x.f.prochaineFois) ? `<div class="card rappel"><strong>${t('rappelProchaineFois')}</strong>${lots.filter(x => x.f.prochaineFois).map(x => `<p style="margin:6px 0 0">${pastilleLot(x)} <span style="white-space:pre-wrap">${esc(x.f.prochaineFois)}</span></p>`).join('')}</div>` : ''}
     <div class="progres" aria-hidden="true"><i style="width:${faites / etapes.length * 100}%"></i></div>
     <div class="duo fab">
@@ -916,7 +927,7 @@ function vueFournee(fab, lots) {
         ${e.detail ? `<div class="detail-etape">${e.detail}</div>` : ''}
       </li>`).join('')}
     </ol>
-    <div class="colle">
+    <div class="${lots.length <= 3 ? 'colle' : ''}">
     ${(c => c ? `<div class="card cout-fournee">${c}</div>` : '')(coutFournee(lots))}
     <div class="card">
       <h3>${t('notesFournee')}</h3>
@@ -934,6 +945,8 @@ function vueFournee(fab, lots) {
 function afficherResultat() {
   const zone = document.getElementById('resultat');
   if (!zone) return;
+  // Le résultat reste à l'écran pendant qu'on fait défiler, sauf s'il est trop long (grosse fournée).
+  zone.classList.add('colle');
   if ((etat.ui.autres || []).length) { const lots = lotsDe(etat.ui); if (lots.length > 1) return afficherFournee(zone, lots); }
   const f = formuleParId(etat.ui.formule);
   const lignes = etat.ui.lignes

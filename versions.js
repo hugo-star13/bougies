@@ -2,6 +2,11 @@
 // Numéro : V2.<numéro de la PR mergée> depuis la V2.0 (avant : V1.<numéro de PR>). À CHAQUE nouvelle PR, ajouter une entrée
 // EN HAUT de la liste (la première entrée donne la version affichée dans l'app).
 const VERSIONS = [
+  { v: '2.19', date: '2026-12-08', titre: 'Fournées jusqu’à 15 recettes', details: [
+    'Une fournée peut maintenant réunir jusqu’à 15 recettes (lettres A à O), au lieu de 6.',
+    'Nouveau récapitulatif « Bougies à faire » en haut du calcul et du mode fabrication : pour chaque recette, le nombre de bougies dans chaque pot ou moule.',
+    'Pour une grosse fournée, le bouton « Fabriquer » est aussi en haut du résultat, et le résultat défile normalement avec la page.',
+  ] },
   { v: '2.0', date: '2026-11-11', titre: 'Nouvelle présentation et fournées à plusieurs recettes', details: [
     'Toute l’app a été remise en ordre : cartes plus claires, titres plus discrets, chiffres importants en grand.',
     'Menu : Calculer, Formules, Mes bougies, Stock et Rapport. Contenants et Réglages sont en bas du menu (en haut à droite quand l’iPad est à la verticale).',
