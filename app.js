@@ -15,7 +15,7 @@ const TEXTES = {
     cire: 'Cire', parfumTotal: 'Parfum', dont: 'dont', total: 'Total',
     duPoidsTotal: 'du poids total', duMelange: 'du mélange',
     melangeFaux: s => `Le mélange fait ${s} % au lieu de 100 % : vérifiez la formule.`,
-    couches: 'Couches', parPot: 'Par pot', meche: 'Mèche', design: 'Design', prochaineFois: 'La prochaine fois',
+    couches: 'Couches', parPot: 'Par pot', parTaille: 'Détail par taille de pot', pourTaille: 'Pour', meche: 'Mèche', design: 'Design', prochaineFois: 'La prochaine fois',
     rappelJamais: 'Aucune sauvegarde pour l’instant.',
     rappelJours: j => `Dernière sauvegarde il y a ${j} jours.`,
     rappelTexte: 'Pensez à sauvegarder vos formules.', sauvegarder: 'Sauvegarder',
@@ -63,7 +63,7 @@ const TEXTES = {
     tVendues: 'Vendues', tDepuisDebut: 'depuis le début', tEncaisse: 'Encaissé', tTotalVentes: 'total des ventes',
     tVentesRecettes: 'ventes et recettes', tAchatsDepenses: 'achats et dépenses', tSoldeNeg: 'dépensé en plus des ventes', tSoldePos: 'gagné en plus des dépenses',
     autreRecette: '+ Autre recette dans la même fournée', retirerRecette: 'Retirer cette recette',
-    fourneeDe: n => `Fournée de ${n} recettes`, fabricationDe: n => `${n} recettes`, fondreEnUneFois: 'à fondre en une fois', saPart: 'sa part',
+    fourneeDe: n => `Fournée de ${n} recettes`, recapFournee: 'Bougies à faire', fabricationDe: n => `${n} recettes`, fondreEnUneFois: 'à fondre en une fois', saPart: 'sa part',
     enUneFoisPour: l => `en une fois, pour ${l}`, uneCasserole: 'Une casserole par cire.',
     etPeserParfums: 'Pendant que la cire fond : peser les parfums, un verre par recette',
     etPartager: 'Partager la cire fondue : un pichet par recette',
@@ -163,7 +163,7 @@ const TEXTES = {
     cire: 'Wax', parfumTotal: 'Scent', dont: 'of which', total: 'Total',
     duPoidsTotal: 'of total weight', duMelange: 'of the blend',
     melangeFaux: s => `The blend adds up to ${s} % instead of 100 %: check the recipe.`,
-    couches: 'Layers', parPot: 'Per jar', meche: 'Wick', design: 'Design', prochaineFois: 'Next time',
+    couches: 'Layers', parPot: 'Per jar', parTaille: 'Breakdown by jar size', pourTaille: 'For', meche: 'Wick', design: 'Design', prochaineFois: 'Next time',
     rappelJamais: 'No backup yet.',
     rappelJours: j => `Last backup ${j} days ago.`,
     rappelTexte: 'Remember to back up your recipes.', sauvegarder: 'Back up',
@@ -211,7 +211,7 @@ const TEXTES = {
     tVendues: 'Sold', tDepuisDebut: 'since the start', tEncaisse: 'Received', tTotalVentes: 'total sales',
     tVentesRecettes: 'sales and income', tAchatsDepenses: 'purchases and expenses', tSoldeNeg: 'spent beyond sales', tSoldePos: 'earned beyond expenses',
     autreRecette: '+ Another recipe in the same batch', retirerRecette: 'Remove this recipe',
-    fourneeDe: n => `Batch of ${n} recipes`, fabricationDe: n => `${n} recipes`, fondreEnUneFois: 'melt in one go', saPart: 'its share',
+    fourneeDe: n => `Batch of ${n} recipes`, recapFournee: 'Candles to make', fabricationDe: n => `${n} recipes`, fondreEnUneFois: 'melt in one go', saPart: 'its share',
     enUneFoisPour: l => `in one go, for ${l}`, uneCasserole: 'One pan per wax.',
     etPeserParfums: 'While the wax melts: weigh the scents, one glass per recipe',
     etPartager: 'Split the melted wax: one jug per recipe',
@@ -828,8 +828,8 @@ function vueCalcul() {
   afficherResultat();
 }
 
-// Une fournée = une ou plusieurs recettes, chacune avec ses pots. Lettres A, B, C pour s'y retrouver.
-const LETTRES = 'ABCDEF';
+// Une fournée = une ou plusieurs recettes (15 au plus), chacune avec ses pots. Lettres A, B, C… pour s'y retrouver.
+const LETTRES = 'ABCDEFGHIJKLMNO';
 const lotUi = k => k ? etat.ui.autres[k - 1] : etat.ui;
 function lotsDe(src) {
   return [{ formule: src.formule, lignes: src.lignes }, ...(src.autres || [])]
@@ -839,12 +839,38 @@ function lotsDe(src) {
 }
 const pastilleLot = lot => `<span class="lettre l${lot.lettre}">${lot.lettre}</span>`;
 
+// Ce qu'on fabrique : pour chaque recette, combien de bougies dans chaque pot ou moule.
+const lignesLot = lot => lot.lignes.map(l => `<span class="modele"><strong>${l.n}</strong> × ${esc(nomLigne(l))}</span>`).join('');
+function recapFournee(lots) {
+  return `<details class="repli recap-fournee" open><summary><span>${t('recapFournee')}</span><strong>${t('bougies', lots.reduce((s, x) => s + x.nb, 0))}</strong></summary>
+    <table class="result">${lots.map(x => `<tr><td>${pastilleLot(x)} ${esc(x.f.nom)}</td><td class="num">${lignesLot(x)}</td></tr>`).join('')}</table></details>`;
+}
+
+// Quand une recette est coulée dans plusieurs tailles de pot : la part de cire, de parfum
+// et de chaque senteur qui revient à chaque taille, pour savoir à quoi sert chaque calcul.
+function detailParTaille(f, lignes) {
+  if (lignes.length < 2) return '';
+  return `<div class="par-taille"><p class="surtitre">${t('parTaille')}</p>${lignes.map(l => {
+    const r = calculer(f, l.p * l.n);
+    return `<div class="taille"><h5>${t('pourTaille')} <strong>${l.n} × ${esc(nomLigne(l))}</strong> <span class="pct">${grammes(l.p * l.n)}</span></h5>
+      <table class="result petit">
+        <tr><td>${esc(f.cire || t('cire'))}</td><td class="num">${grammes(r.cire)}</td></tr>
+        <tr><td>${t('parfumTotal')}</td><td class="num">${grammes(r.parfum)}</td></tr>
+        ${r.lignes.map(x => `<tr class="sous"><td>${esc(x.nom)}</td><td class="num">${grammes(x.g)}</td></tr>`).join('')}
+        ${r.colorants.map(x => `<tr><td>${esc(x.nom)}</td><td class="num">${grammes(x.g)}</td></tr>`).join('')}
+      </table></div>`;
+  }).join('')}</div>`;
+}
+
 function afficherFournee(zone, lots) {
+  zone.classList.toggle('colle', lots.length <= 3);
   const total = lots.reduce((s, x) => s + x.poids, 0), nb = lots.reduce((s, x) => s + x.nb, 0);
   const cires = {};
   lots.forEach(x => { const r = calculer(x.f, x.poids); const nom = x.f.cire || t('cire'); cires[nom] = (cires[nom] || 0) + r.cire; });
   zone.innerHTML = `<p class="surtitre">${t('aPeser')}</p>
     <h3 class="titre-resultat">${t('fourneeDe', lots.length)}<span>${t('bougies', nb)} · ${grammes(total)}</span></h3>
+    ${recapFournee(lots)}
+    ${lots.length > 3 ? `<button class="primary" data-action="fabriquer" style="width:100%;margin:4px 0 14px">${t('fabriquer')}</button>` : ''}
     <table class="result pesee">${Object.entries(cires).map(([nom, g]) => `<tr class="fort"><td>${esc(nom)}<span class="pct">${t('fondreEnUneFois')}</span></td><td class="num">${grammes(g)}</td></tr>`).join('')}</table>
     ${lots.map(x => { const r = calculer(x.f, x.poids); return `<div class="bloc-lot"><h4>${pastilleLot(x)} ${esc(x.f.nom)} <span class="pct">${x.lignes.map(l => `${l.n} × ${esc(nomLigne(l))}`).join(', ')}</span></h4>
       <table class="result pesee">
@@ -852,7 +878,7 @@ function afficherFournee(zone, lots) {
         <tr><td>${t('parfumTotal')}<span class="pct">${pourcent(nombre(x.f.dosage))}</span></td><td class="num">${grammes(r.parfum)}</td></tr>
         ${r.lignes.map(l => `<tr class="sous"><td>${esc(l.nom)}<span class="pct">${pourcent(l.pct)}</span></td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
         ${r.colorants.map(l => `<tr><td>${esc(l.nom)}</td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
-      </table></div>`; }).join('')}
+      </table>${detailParTaille(x.f, x.lignes)}</div>`; }).join('')}
     <button class="primary large" data-action="fabriquer">${t('fabriquer')}</button>
     ${coutFournee(lots)}`;
   const zoneNotes = document.getElementById('notes-recette');
@@ -883,7 +909,7 @@ function etapesFournee(lots) {
   etapes.push({ titre: titreTemp('pot', v => t('etPot', v)), detail: liste(lots.flatMap(x => x.lignes.map(l => [`${pastilleLot(x)} ${l.n} × ${esc(nomLigne(l))}`, '']))) });
   etapes.push({ titre: t('etPeserCire'), detail: [...cires].map(([nom, v]) => liste([[`<strong>${esc(nom)}</strong>${v.length > 1 ? ' <span class="pct">' + t('enUneFoisPour', v.map(([x]) => x.lettre).join(' + ')) + '</span>' : ' ' + pastilleLot(v[0][0])}`, `<strong>${grammes(v.reduce((s, y) => s + y[1], 0))}</strong>`]])).join('') });
   etapes.push({ titre: titreTemp('fonte', v => t('etFondre', v)), detail: partage ? '' : `<p class="muted">${t('uneCasserole')}</p>` });
-  etapes.push({ titre: t('etPeserParfums'), detail: lots.map((x, k) => `<h4>${pastilleLot(x)} ${esc(x.f.nom)}</h4>` + liste([...calc[k].lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, grammes(l.g)]), [`<strong>${t('total')}</strong>`, grammes(calc[k].parfum)]])).join('') });
+  etapes.push({ titre: t('etPeserParfums'), detail: lots.map((x, k) => `<h4>${pastilleLot(x)} ${esc(x.f.nom)}</h4>` + liste([...calc[k].lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, grammes(l.g)]), [`<strong>${t('total')}</strong>`, grammes(calc[k].parfum)]]) + detailParTaille(x.f, x.lignes)).join('') });
   if (partage) etapes.push({ titre: t('etPartager'), detail: liste(lots.map((x, k) => [`${pastilleLot(x)} ${esc(x.f.nom)}`, grammes(calc[k].cire)])) });
   lots.forEach((x, k) => {
     const tp = tpDe(x.f), r = calc[k], couches = (x.f.couches || []).filter(c => c.nom || c.pct);
@@ -904,7 +930,8 @@ function vueFournee(fab, lots) {
   const courante = etapes.findIndex((_, k) => !fab.coches[k]);
   app.innerHTML = `
     <h2>${t('fabrication')} : ${t('fabricationDe', lots.length)}</h2>
-    <p class="muted">${lots.map(x => `${pastilleLot(x)} ${esc(x.f.nom)} <span class="pct">${t('bougies', x.nb)}</span>`).join(' &nbsp; ')} · <span id="progression">${t('etapesFaites', faites, etapes.length)}</span></p>
+    <p class="muted"><span id="progression">${t('etapesFaites', faites, etapes.length)}</span></p>
+    <div class="card recap-fab">${recapFournee(lots)}</div>
     ${lots.some(x => x.f.prochaineFois) ? `<div class="card rappel"><strong>${t('rappelProchaineFois')}</strong>${lots.filter(x => x.f.prochaineFois).map(x => `<p style="margin:6px 0 0">${pastilleLot(x)} <span style="white-space:pre-wrap">${esc(x.f.prochaineFois)}</span></p>`).join('')}</div>` : ''}
     <div class="progres" aria-hidden="true"><i style="width:${faites / etapes.length * 100}%"></i></div>
     <div class="duo fab">
@@ -916,7 +943,7 @@ function vueFournee(fab, lots) {
         ${e.detail ? `<div class="detail-etape">${e.detail}</div>` : ''}
       </li>`).join('')}
     </ol>
-    <div class="colle">
+    <div class="${lots.length <= 3 ? 'colle' : ''}">
     ${(c => c ? `<div class="card cout-fournee">${c}</div>` : '')(coutFournee(lots))}
     <div class="card">
       <h3>${t('notesFournee')}</h3>
@@ -934,6 +961,8 @@ function vueFournee(fab, lots) {
 function afficherResultat() {
   const zone = document.getElementById('resultat');
   if (!zone) return;
+  // Le résultat reste à l'écran pendant qu'on fait défiler, sauf s'il est trop long (grosse fournée).
+  zone.classList.add('colle');
   if ((etat.ui.autres || []).length) { const lots = lotsDe(etat.ui); if (lots.length > 1) return afficherFournee(zone, lots); }
   const f = formuleParId(etat.ui.formule);
   const lignes = etat.ui.lignes
@@ -966,6 +995,7 @@ function afficherResultat() {
         return `<tr><td>${esc(c.nom)}<span class="pct">${pourcent(nombre(c.pct))}</span></td>
           <td class="num">${grammes(p)} <span class="pct">(${t('cire').toLowerCase()} ${grammes(partCire(f, p))})</span></td></tr>`;
       }).join('')}</table>` : ''}
+    ${detailParTaille(f, lignes)}
     ${plusieursPots ? `<h3>${t('parPot')}</h3><table class="result petit">
       ${lignes.map(l => {
         const rp = calculer(f, l.p);
@@ -1923,7 +1953,7 @@ function etapesFabrication(f, lignes) {
     detail: (r.colorants.length ? liste(r.colorants.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g])) : '')
       + (f.design ? `<p class="muted">${esc(f.design)}</p>` : ''),
   });
-  etapes.push({ titre: t('etPeserParfum'), detail: liste([...r.lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g]), [`<strong>${t('total')}</strong>`, r.parfum]]) });
+  etapes.push({ titre: t('etPeserParfum'), detail: liste([...r.lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g]), [`<strong>${t('total')}</strong>`, r.parfum]]) + detailParTaille(f, lignes) });
   if (couches.length > 1) etapes.push({ titre: t('etRepartir'), detail: liste(couches.map(c => [esc(c.nom), r.parfum * nombre(c.pct) / 100])) });
   etapes.push({ titre: t('etParfum', tp.parfum) });
   etapes.push({
