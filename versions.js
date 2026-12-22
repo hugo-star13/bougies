@@ -2,6 +2,12 @@
 // Numéro : V2.<numéro de la PR mergée> depuis la V2.0 (avant : V1.<numéro de PR>). À CHAQUE nouvelle PR, ajouter une entrée
 // EN HAUT de la liste (la première entrée donne la version affichée dans l'app).
 const VERSIONS = [
+  { v: '2.21', date: '2026-12-23', titre: 'Couches dans les fournées', details: [
+    'Fournée à plusieurs recettes : une recette en couches a maintenant son étape « Préparer les couches » (cire et parfum de chaque couche), comme quand elle est fabriquée seule.',
+    'Recette seule : la même étape regroupe la cire et le parfum de chaque couche, et les parfums se pèsent pendant que la cire fond.',
+    'Lire une facture : pour un pot, on peut choisir le contenant correspondant. Son prix entre dans le coût et il est décompté en fin de fournée.',
+    'Export pour Excel : un libellé qui commence par = + - ou @ reste du texte.',
+  ] },
   { v: '2.20', date: '2026-12-23', titre: 'Corrections et confort', details: [
     'Fournée à plusieurs recettes : « stock insuffisant » tient compte de toute la fournée (deux recettes qui prennent la même senteur), et l’alerte se voit sans ouvrir le coût.',
     'Le bouton « Lancer la fabrication » est juste sous les grammes à peser : plus besoin de descendre.',
