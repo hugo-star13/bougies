@@ -11,7 +11,7 @@ function element() {
   return {
     ecouteurs, addEventListener: (nom, f) => { (ecouteurs[nom] = ecouteurs[nom] || []).push(f); }, querySelectorAll: () => [], querySelector: () => null, focus() {}, remove() {},
     classList: { toggle() {}, add() {}, remove() {} }, style: {}, dataset: {},
-    setAttribute() {}, removeAttribute() {}, appendChild() {}, innerHTML: '', textContent: '', value: '',
+    setAttribute() {}, removeAttribute() {}, appendChild() {}, click() {}, innerHTML: '', textContent: '', value: '',
   };
 }
 

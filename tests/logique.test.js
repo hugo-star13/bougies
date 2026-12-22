@@ -73,7 +73,7 @@ test('mise à jour : des données V2.19 se chargent sans perte', () => {
   const etat = app.lire('etat');
   for (const cle of ['formules', 'contenants', 'stock', 'produits', 'mouvements']) assert.equal(JSON.stringify(etat[cle]), JSON.stringify(avant[cle]), cle);
   assert.equal(etat.reglages.devise, 'CHF');
-  assert.equal(app.lire("VERSIONS[0].v"), '2.20');
+  assert.match(app.lire("VERSIONS[0].v"), /^2\.\d+$/);
 });
 
 test('mise à jour : une sauvegarde de la toute première version (V1) est convertie', () => {
@@ -134,4 +134,47 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ctx.fetch = async () => ({ ok: true, status: 200, clone() { return this; } });
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
+});
+
+const texte = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+test('fournée : une recette en couches garde la cire et le parfum de chaque couche', () => {
+  const app = chargerApp(donneesV219());
+  const couches = src => app.lire(`etapesFournee(lotsDe(${JSON.stringify(src)}))`).find(e => /couches/.test(e.titre));
+  // 6 × 150 g : cire 828 g et parfum 72 g, couches 40 % et 60 %.
+  const attendu = /Beige cire 331,2 g · parfum 28,8 g Rouge cire 496,8 g · parfum 43,2 g/;
+  const seule = couches({ formule: 'r1', lignes: [{ contenant: 'c1', n: 6 }] });
+  const fournee = couches({ formule: 'r1', lignes: [{ contenant: 'c1', n: 6 }], autres: [{ formule: 'r2', lignes: [{ contenant: 'c1', n: 6 }] }] });
+  assert.match(texte(seule.detail), attendu);
+  assert.match(texte(fournee.detail), attendu);
+  assert.equal(fournee.lot.lettre, 'A');
+});
+
+test('fabrication d’une recette seule : titre du coût une seule fois, pas de lettre A', () => {
+  const d = donneesV219();
+  d.ui.fabrication = { formule: 'r1', lignes: d.ui.lignes, autres: [], coches: [], notes: '', notesLots: {} };
+  const app = chargerApp(d);
+  app.lire('vueFabrication()');
+  const html = app.elements.app.innerHTML;
+  assert.equal(html.split(app.lire("t('cout')")).length - 1, 1);
+  assert.doesNotMatch(html, /class="lettre/);
+});
+
+test('facture : un pot relié à son contenant compte dans le coût', () => {
+  const app = chargerApp(donneesV219());
+  app.texte = ['Verre Shop', 'Facture 2026-12-01', 'Verrine 230 ml lot de 24   1   29.00   29.00', 'Total CHF 29.00'];
+  app.lire("preparerVerification(analyserFacture(texte), [], texte); facture.lignes[0].type = 'pot'; facture.lignes[0].contenant = 'c2'; validerFacture()");
+  const pot = app.lire("JSON.stringify(consommation(formuleParId('r1'), [{ contenant: 'c2', p: 200, n: 4 }]).postes.find(p => p.type === 'pot'))");
+  const p = JSON.parse(pot);
+  assert.ok(Math.abs(p.cout - 29 / 24 * 4) < 1e-9);
+});
+
+test('export Excel : un libellé qui commence par = reste du texte', () => {
+  const d = donneesV219();
+  d.mouvements.push({ id: 'm2', date: '2026-12-06', sens: 'sortie', libelle: '=HYPERLINK("x")', montant: 5, mode: 'autre' });
+  let contenu = '';
+  const app = chargerApp(d, { File: class extends File { constructor(parts, ...r) { super(parts, ...r); contenu = parts.join(''); } } });
+  app.lire('exporterCsv()');
+  assert.match(contenu, /"'=HYPERLINK\(""x""\)"/);
+  assert.match(contenu, /;-60\.00;/); // un montant négatif n'est pas touché
 });

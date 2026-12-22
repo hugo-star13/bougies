@@ -434,6 +434,11 @@ function vueFacture() {
         </div>
         ${l.cible ? '' : `<label for="fl-nom-${i}">${t('nomNouvel')}</label>
           <input id="fl-nom-${i}" data-fl="nom" data-i="${i}" value="${esc(l.nom)}" placeholder="${t('exNomArticle')}">`}
+        ${l.cible || l.type !== 'pot' ? '' : `<label for="fl-contenant-${i}">${t('potLie')}</label>
+          <select id="fl-contenant-${i}" data-fl="contenant" data-i="${i}">
+            <option value="">${t('aucun')}</option>
+            ${contenantsTries().filter(c => c.genre !== 'moule').map(c => `<option value="${c.id}" ${c.id === l.contenant ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}
+          </select>`}
         <div class="grid2">
           <div><label for="fl-qte-${i}">${t('quantiteStock', unite(l.type))}</label>
             <input id="fl-qte-${i}" data-fl="quantite" data-i="${i}" inputmode="decimal" value="${esc(l.quantite)}"></div>
@@ -519,7 +524,9 @@ function validerFacture() {
     if (f.choixFrais === 'repartir' && frais > 0) {
       prix += sommeCochees > 0 ? frais * nombre(l.prix) / sommeCochees : frais / cochees.length;
     }
-    const article = (l.cible && articleParId(l.cible)) || articleNomme(l.type, l.nom.trim()) || creerArticle(l.type, l.nom.trim());
+    // Un pot relié à son contenant : son prix entre dans le coût et il est décompté en fin de fournée.
+    const article = (l.cible && articleParId(l.cible)) || articleNomme(l.type, l.nom.trim())
+      || creerArticle(l.type, l.nom.trim(), l.type === 'pot' && l.contenant ? { contenant: l.contenant } : {});
     const quantite = nombre(l.quantite);
     article.quantite = Math.round((nombre(article.quantite) + quantite) * 10) / 10;
     article.achats.push({
