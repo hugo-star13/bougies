@@ -2,6 +2,17 @@
 // Numéro : V2.<numéro de la PR mergée> depuis la V2.0 (avant : V1.<numéro de PR>). À CHAQUE nouvelle PR, ajouter une entrée
 // EN HAUT de la liste (la première entrée donne la version affichée dans l'app).
 const VERSIONS = [
+  { v: '2.20', date: '2026-12-23', titre: 'Corrections et confort', details: [
+    'Fournée à plusieurs recettes : « stock insuffisant » tient compte de toute la fournée (deux recettes qui prennent la même senteur), et l’alerte se voit sans ouvrir le coût.',
+    'Le bouton « Lancer la fabrication » est juste sous les grammes à peser : plus besoin de descendre.',
+    'Vente : le prix ne peut plus rester vide (tapez 0 pour un cadeau), pour que le Rapport soit juste.',
+    'Quitter une recette, un contenant ou un article modifié sans l’enregistrer demande confirmation.',
+    'Les ventes, achats et dépenses notés entre minuit et 2 h portent la bonne date.',
+    'Restaurer : choisir à nouveau le même fichier après « Annuler » fonctionne.',
+    'L’écran reste allumé pendant la fabrication, même après un passage dans une autre app.',
+    'Textes plus lisibles (pourcentages des senteurs, bougies épuisées) et boutons plus faciles à toucher.',
+    'Hors ligne : une page d’erreur du serveur ne remplace plus la copie de l’app gardée sur l’iPad.',
+  ] },
   { v: '2.19', date: '2026-12-08', titre: 'Fournées jusqu’à 15 recettes', details: [
     'Une fournée peut maintenant réunir jusqu’à 15 recettes (lettres A à O), au lieu de 6.',
     'Nouveau récapitulatif « Bougies à faire » en haut du calcul et du mode fabrication : pour chaque recette, le nombre de bougies dans chaque pot ou moule.',

@@ -12,8 +12,8 @@ const TEXTES = {
     poidsParBougie: 'Poids par bougie (g)', ajouterPot: '+ Autre pot dans la fournée', retirer: 'Retirer',
     indiquerPoids: 'Indiquez un poids pour voir les quantités.',
     bougies: n => `${n} bougie${n > 1 ? 's' : ''}`,
-    cire: 'Cire', parfumTotal: 'Parfum', dont: 'dont', total: 'Total',
-    duPoidsTotal: 'du poids total', duMelange: 'du mélange',
+    cire: 'Cire', parfumTotal: 'Parfum', total: 'Total',
+    duPoidsTotal: 'du poids total',
     melangeFaux: s => `Le mélange fait ${s} % au lieu de 100 % : vérifiez la formule.`,
     couches: 'Couches', parPot: 'Par pot', parTaille: 'Détail par taille de pot', pourTaille: 'Pour', meche: 'Mèche', design: 'Design', prochaineFois: 'La prochaine fois',
     rappelJamais: 'Aucune sauvegarde pour l’instant.',
@@ -22,7 +22,7 @@ const TEXTES = {
     formules: 'Formules', rechercher: 'Rechercher un nom ou une senteur', nouvelle: '+ Nouvelle', calculer: 'Calculer',
     aucuneFormule: 'Aucune formule pour l’instant.', aucuneCorrespond: 'Aucune formule ne correspond.', favori: 'Favori',
     nouvelleFormule: 'Nouvelle formule', nom: 'Nom', exNomFormule: 'ex. Hazelnut Mocha',
-    typeCire: 'Cire', exCire: 'ex. Soja',
+    typeCire: 'Cire',
     dosage: 'Parfum (% du poids total)',
     melange: 'Mélange de parfums', melangeAide: 'Part de chaque parfum dans le mélange. Le total doit faire 100 %.',
     ajouterParfum: '+ Parfum',
@@ -33,7 +33,7 @@ const TEXTES = {
     enregistrer: 'Enregistrer', dupliquer: 'Dupliquer', supprimer: 'Supprimer', annuler: 'Annuler',
     copie: '(copie)', formuleEnregistree: 'Formule enregistrée', formuleDupliquee: 'Formule dupliquée',
     nommerFormule: 'Donnez un nom à la formule', supprimerFormule: n => `Supprimer la formule « ${n} » ?`,
-    contenants: 'Contenants', contenantsAide: 'Vos tailles de pots, avec le poids total (cire + parfum) que vous versez dedans.',
+    contenants: 'Contenants',
     nouveauContenant: 'Nouveau contenant', ajouterContenantBtn: '+ Nouveau pot', aucunContenant: 'Aucun contenant pour l’instant.',
     exNomContenant: 'ex. Petit pot', poidsVerse: 'Poids total versé (g)', exPoids: 'ex. 135',
     volumeEau: 'Contenance en eau (ml), optionnel', convertir: f => `Poids = ml × ${f}`,
@@ -85,7 +85,6 @@ const TEXTES = {
     fournee: (d, n) => `${d}, ${n} bougie(s)`,
     temperatures: 'Températures de fabrication (°C)',
     tPot: 'Préchauffer les pots', tFonte: 'Fonte de la cire', tCouleur: 'Ajout de la couleur', tParfum: 'Ajout du parfum', tCoulage: 'Coulage',
-    pourCouche: n => `couche ${n}`,
     fabricationRecette: 'Fabrication', tempsAide: 'Laissez vide pour utiliser les températures par défaut (Réglages).',
     chargerRecettes: 'Charger mes recettes', chargerAide: 'Ajoute les recettes et les pots intégrés à l’app (protégés par un mot de passe). Rien n’est remplacé.',
     demanderMdp: 'Mot de passe des recettes :', mdpFaux: 'Mot de passe incorrect', recettesChargees: (f, c) => `${f} recette(s) et ${c} pot(s) ajoutés`,
@@ -106,9 +105,9 @@ const TEXTES = {
     articleEnregistre: 'Article enregistré', supprimerArticle: n => `Supprimer « ${n} » du stock ?`, supprimerAchat: 'Supprimer cet achat ? (le stock n’est pas modifié)',
     retourStock: '‹ Stock',
     cout: 'Coût des consommables (estimation)', parBougie: 'par bougie', prixInconnu: 'prix ?', pasEnStock: 'pas dans le stock',
-    stockInsuffisant: 'stock insuffisant', coutAide: 'Prix moyen de vos achats. Les couleurs ne sont pas comptées.',
+    stockInsuffisant: 'stock insuffisant',
     coutManquant: 'Ajoutez les achats manquants dans Stock pour un coût complet.',
-    densiteParfum: 'Densité des senteurs (g par ml)', stockMisAJour: 'Stock mis à jour',
+    densiteParfum: 'Densité des senteurs (g par ml)',
     potOuMoule: 'Pot ou moule', pots: 'Pots', moules: 'Moules', genre: 'Type', genrePot: 'Pot', genreMoule: 'Moule',
     contenantsAide2: 'Vos pots et vos moules, avec le poids total (cire + parfum + colorant) versé dans chacun.',
     nouveauMoule: 'Nouveau moule', photosContenant: 'Les photos s’ajoutent une fois le pot ou le moule enregistré.',
@@ -119,15 +118,13 @@ const TEXTES = {
     mesBougiesAide: 'Les bougies terminées en mode fabrication arrivent ici, rangées par recette et par pot ou moule.',
     aucuneBougie: 'Aucune bougie terminée pour l’instant. Elles s’ajoutent quand vous terminez une fabrication.',
     enStockN: n => `${n} en stock`, coutUnite: 'coût', prixVente: 'Prix de vente (€)', vendu: 'Vendu',
-    demanderPrixVente: 'Prix de vente (€) :', venteNotee: 'Vente notée', plusEnStock: 'Plus aucune en stock',
-    resumeBougies: (n, v) => `${n} bougie(s) en stock · valeur (coût) ${v}`,
-    resumeVentes: (n, ca) => `${n} vendue(s) · ${ca} encaissés`,
+    venteNotee: 'Vente notée', plusEnStock: 'Plus aucune en stock', prixVide: 'Indiquez le prix (0 pour un cadeau)',
+    quitterSansEnregistrer: 'Quitter sans enregistrer les changements ?',
     fabriquees: 'Fabriquées', ventes: 'Ventes', aucuneVente: 'Pas encore de vente.',
     bougiesAjoutees: n => `${n} bougie(s) ajoutée(s) à Mes bougies`, supprimerBougie: n => `Supprimer « ${n} » de Mes bougies ?`,
     retourBougies: '‹ Mes bougies', bougieEnregistree: 'Enregistré', annulerVente: 'Annuler cette vente ? (la bougie revient en stock)',
-    navAlertes: 'Alertes', alertes: 'Alertes de stock', seuil: u => `M’alerter en dessous de (${u})`,
-    aucuneAlerte: 'Rien à racheter pour l’instant.', alertesAide: 'Articles passés sous leur seuil d’alerte. Le seuil se règle dans chaque article du stock.',
-    reste: q => `il reste ${q}`, racheter: 'Noter un achat', stockBas: n => `${n} article(s) à racheter : voir Stock`,
+    seuil: u => `M’alerter en dessous de (${u})`,
+    stockBas: n => `${n} article(s) à racheter : voir Stock`,
     navRapport: 'Rapport', rapport: 'Rapport', rapportAide: 'Ce qui entre (ventes) et ce qui sort (achats du stock et autres dépenses).',
     annee: 'Année', entrees: 'Entrées', sorties: 'Sorties', solde: 'Solde', mois: 'Mois', mouvements: 'Mouvements',
     aucunMouvement: 'Aucun mouvement sur cette année.', autreMouvement: 'Autre dépense ou recette',
@@ -149,7 +146,6 @@ const TEXTES = {
     aucuneIdee: 'Aucune recette n’est faisable avec le stock actuel.',
     ideesSansStock: 'Ajoutez d’abord vos senteurs dans le Stock pour voir les idées.',
     ideesSansContenant: 'Ajoutez vos contenants pour voir combien de bougies sont possibles.',
-    nonSuivi: n => `Pas suivi dans le stock : ${n}`,
   },
   en: {
     navCalcul: 'Calculate', navFormules: 'Recipes', navContenants: 'Jars', navReglages: 'Settings',
@@ -160,8 +156,8 @@ const TEXTES = {
     poidsParBougie: 'Weight per candle (g)', ajouterPot: '+ Another jar in this batch', retirer: 'Remove',
     indiquerPoids: 'Enter a weight to see the amounts.',
     bougies: n => `${n} candle${n > 1 ? 's' : ''}`,
-    cire: 'Wax', parfumTotal: 'Scent', dont: 'of which', total: 'Total',
-    duPoidsTotal: 'of total weight', duMelange: 'of the blend',
+    cire: 'Wax', parfumTotal: 'Scent', total: 'Total',
+    duPoidsTotal: 'of total weight',
     melangeFaux: s => `The blend adds up to ${s} % instead of 100 %: check the recipe.`,
     couches: 'Layers', parPot: 'Per jar', parTaille: 'Breakdown by jar size', pourTaille: 'For', meche: 'Wick', design: 'Design', prochaineFois: 'Next time',
     rappelJamais: 'No backup yet.',
@@ -170,7 +166,7 @@ const TEXTES = {
     formules: 'Recipes', rechercher: 'Search a name or a scent', nouvelle: '+ New', calculer: 'Calculate',
     aucuneFormule: 'No recipes yet.', aucuneCorrespond: 'No recipe matches.', favori: 'Favourite',
     nouvelleFormule: 'New recipe', nom: 'Name', exNomFormule: 'e.g. Hazelnut Mocha',
-    typeCire: 'Wax', exCire: 'e.g. Soy',
+    typeCire: 'Wax',
     dosage: 'Scent (% of total weight)',
     melange: 'Scent blend', melangeAide: 'Share of each scent in the blend. The total must be 100 %.',
     ajouterParfum: '+ Scent',
@@ -181,7 +177,7 @@ const TEXTES = {
     enregistrer: 'Save', dupliquer: 'Duplicate', supprimer: 'Delete', annuler: 'Cancel',
     copie: '(copy)', formuleEnregistree: 'Recipe saved', formuleDupliquee: 'Recipe duplicated',
     nommerFormule: 'Give the recipe a name', supprimerFormule: n => `Delete the recipe “${n}”?`,
-    contenants: 'Jars', contenantsAide: 'Your jar sizes, with the total weight (wax + scent) you pour into each.',
+    contenants: 'Jars',
     nouveauContenant: 'New jar', ajouterContenantBtn: '+ New jar', aucunContenant: 'No jars yet.',
     exNomContenant: 'e.g. Small jar', poidsVerse: 'Total weight poured (g)', exPoids: 'e.g. 135',
     volumeEau: 'Water capacity (ml), optional', convertir: f => `Weight = ml × ${f}`,
@@ -233,7 +229,6 @@ const TEXTES = {
     fournee: (d, n) => `${d}, ${n} candle(s)`,
     temperatures: 'Making temperatures (°C)',
     tPot: 'Pre-warm jars', tFonte: 'Melt wax', tCouleur: 'Add colour', tParfum: 'Add scent', tCoulage: 'Pour',
-    pourCouche: n => `layer ${n}`,
     fabricationRecette: 'Making', tempsAide: 'Leave empty to use the default temperatures (Settings).',
     chargerRecettes: 'Load my recipes', chargerAide: 'Adds the recipes and jars built into the app (password protected). Nothing is replaced.',
     demanderMdp: 'Recipes password:', mdpFaux: 'Wrong password', recettesChargees: (f, c) => `${f} recipe(s) and ${c} jar(s) added`,
@@ -254,9 +249,9 @@ const TEXTES = {
     articleEnregistre: 'Item saved', supprimerArticle: n => `Remove “${n}” from stock?`, supprimerAchat: 'Delete this purchase? (stock is not changed)',
     retourStock: '‹ Stock',
     cout: 'Cost of materials (estimate)', parBougie: 'per candle', prixInconnu: 'price ?', pasEnStock: 'not in stock',
-    stockInsuffisant: 'not enough stock', coutAide: 'Average price of your purchases. Colours are not counted.',
+    stockInsuffisant: 'not enough stock',
     coutManquant: 'Add the missing purchases in Stock for a complete cost.',
-    densiteParfum: 'Scent density (g per ml)', stockMisAJour: 'Stock updated',
+    densiteParfum: 'Scent density (g per ml)',
     potOuMoule: 'Jar or mould', pots: 'Jars', moules: 'Moulds', genre: 'Type', genrePot: 'Jar', genreMoule: 'Mould',
     contenantsAide2: 'Your jars and moulds, with the total weight (wax + scent + dye) poured into each.',
     nouveauMoule: 'New mould', photosContenant: 'Photos can be added once the jar or mould is saved.',
@@ -267,15 +262,13 @@ const TEXTES = {
     mesBougiesAide: 'Candles finished in making mode land here, grouped by recipe and by jar or mould.',
     aucuneBougie: 'No finished candles yet. They are added when you finish a batch.',
     enStockN: n => `${n} in stock`, coutUnite: 'cost', prixVente: 'Selling price (€)', vendu: 'Sold',
-    demanderPrixVente: 'Selling price (€):', venteNotee: 'Sale recorded', plusEnStock: 'None left in stock',
-    resumeBougies: (n, v) => `${n} candle(s) in stock · value (cost) ${v}`,
-    resumeVentes: (n, ca) => `${n} sold · ${ca} received`,
+    venteNotee: 'Sale recorded', plusEnStock: 'None left in stock', prixVide: 'Enter the price (0 for a gift)',
+    quitterSansEnregistrer: 'Leave without saving your changes?',
     fabriquees: 'Made', ventes: 'Sales', aucuneVente: 'No sales yet.',
     bougiesAjoutees: n => `${n} candle(s) added to My candles`, supprimerBougie: n => `Remove “${n}” from My candles?`,
     retourBougies: '‹ My candles', bougieEnregistree: 'Saved', annulerVente: 'Cancel this sale? (the candle goes back in stock)',
-    navAlertes: 'Alerts', alertes: 'Stock alerts', seuil: u => `Alert me below (${u})`,
-    aucuneAlerte: 'Nothing to restock for now.', alertesAide: 'Items below their alert level. Set the level in each stock item.',
-    reste: q => `${q} left`, racheter: 'Record a purchase', stockBas: n => `${n} item(s) to restock: see Stock`,
+    seuil: u => `Alert me below (${u})`,
+    stockBas: n => `${n} item(s) to restock: see Stock`,
     navRapport: 'Report', rapport: 'Report', rapportAide: 'Money in (sales) and money out (stock purchases and other expenses).',
     annee: 'Year', entrees: 'In', sorties: 'Out', solde: 'Balance', mois: 'Month', mouvements: 'Entries',
     aucunMouvement: 'No entries this year.', autreMouvement: 'Other expense or income',
@@ -297,7 +290,6 @@ const TEXTES = {
     aucuneIdee: 'No recipe can be made with the current stock.',
     ideesSansStock: 'Add your scents to the Stock first to see ideas.',
     ideesSansContenant: 'Add your containers to see how many candles are possible.',
-    nonSuivi: n => `Not tracked in stock: ${n}`,
   },
 };
 
@@ -386,6 +378,12 @@ function enregistrer() {
   } catch (e) {
     toast(t('enregistrementImpossible'));
   }
+}
+
+// Date du jour à l'heure de l'iPad (toISOString seul donne la date de Londres : la veille entre minuit et 1 h).
+function aujourdhui() {
+  const d = new Date();
+  return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 }
 
 function nouvelId() {
@@ -553,7 +551,7 @@ const DEVISES = ['CHF', 'EUR'];
 async function tauxDuJour(date, de, vers) {
   const cle = `${date}:${de}>${vers}`;
   if (etat.taux[cle]) return { taux: etat.taux[cle], date: etat.taux[cle + ':date'] || date };
-  const jour = date > new Date().toISOString().slice(0, 10) ? 'latest' : date;
+  const jour = date > aujourdhui() ? 'latest' : date;
   for (const url of [`https://api.frankfurter.app/${jour}?from=${de}&to=${vers}`,
     `https://api.frankfurter.dev/v1/${jour}?base=${de}&symbols=${vers}`]) {
     try {
@@ -600,7 +598,7 @@ async function majConversion(prefixe, source) {
   if (source === champTaux) champTaux.dataset.tauxManuel = '1';
   // Nouveau taux à chaque changement de devise ou de date, sauf s'il a été saisi à la main.
   if (!champTaux.dataset.tauxManuel && (source?.id?.endsWith('-devise') || source?.type === 'date' || !champTaux.value)) {
-    const date = document.getElementById(prefixe + '-date').value || new Date().toISOString().slice(0, 10);
+    const date = document.getElementById(prefixe + '-date').value || aujourdhui();
     champTaux.dataset.note = '…';
     const r = await tauxDuJour(date, de, vers);
     champTaux.value = r ? String(Math.round(r.taux * 10000) / 10000) : '';
@@ -681,8 +679,20 @@ function consommation(f, lignes) {
   return { postes, total: postes.reduce((s, p) => s + (p.cout || 0), 0), complet: postes.every(p => p.cout !== null) };
 }
 
-function coutHtml(f, lignes, nbBougies) {
-  const { postes, total, complet } = consommation(f, lignes);
+// Une même senteur peut servir à plusieurs recettes de la fournée : le manque se juge sur le total.
+function consommations(lots) {
+  const c = lots.map(x => consommation(x.f, x.lignes));
+  const besoin = new Map();
+  const postes = c.flatMap(y => y.postes).filter(p => p.article);
+  postes.forEach(p => besoin.set(p.article, (besoin.get(p.article) || 0) + p.quantite));
+  postes.forEach(p => { p.manque = p.article.quantite < besoin.get(p.article) - 1e-6; });
+  return c;
+}
+
+// En <b> et pas en <span> : chaque span du résumé reçoit la flèche « › ».
+const avecManque = postes => postes.some(p => p.manque) ? ` · <b class="warn">${t('stockInsuffisant')}</b>` : '';
+
+function coutHtml({ postes, total, complet }, nbBougies) {
   if (!postes.length) return '';
   return `<h3>${t('cout')}</h3>
     <table class="result petit">
@@ -870,7 +880,7 @@ function afficherFournee(zone, lots) {
   zone.innerHTML = `<p class="surtitre">${t('aPeser')}</p>
     <h3 class="titre-resultat">${t('fourneeDe', lots.length)}<span>${t('bougies', nb)} · ${grammes(total)}</span></h3>
     ${recapFournee(lots)}
-    ${lots.length > 3 ? `<button class="primary" data-action="fabriquer" style="width:100%;margin:4px 0 14px">${t('fabriquer')}</button>` : ''}
+    <button class="primary" data-action="fabriquer" style="width:100%;margin:4px 0 14px">${t('fabriquer')}</button>
     <table class="result pesee">${Object.entries(cires).map(([nom, g]) => `<tr class="fort"><td>${esc(nom)}<span class="pct">${t('fondreEnUneFois')}</span></td><td class="num">${grammes(g)}</td></tr>`).join('')}</table>
     ${lots.map(x => { const r = calculer(x.f, x.poids); return `<div class="bloc-lot"><h4>${pastilleLot(x)} ${esc(x.f.nom)} <span class="pct">${x.lignes.map(l => `${l.n} × ${esc(nomLigne(l))}`).join(', ')}</span></h4>
       <table class="result pesee">
@@ -879,7 +889,6 @@ function afficherFournee(zone, lots) {
         ${r.lignes.map(l => `<tr class="sous"><td>${esc(l.nom)}<span class="pct">${pourcent(l.pct)}</span></td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
         ${r.colorants.map(l => `<tr><td>${esc(l.nom)}</td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
       </table>${detailParTaille(x.f, x.lignes)}</div>`; }).join('')}
-    <button class="primary large" data-action="fabriquer">${t('fabriquer')}</button>
     ${coutFournee(lots)}`;
   const zoneNotes = document.getElementById('notes-recette');
   if (zoneNotes) zoneNotes.innerHTML = lots.some(x => x.f.prochaineFois) ? `<div class="card rappel note-fois"><h3>${t('prochaineFois')}</h3>${lots.filter(x => x.f.prochaineFois).map(x => `<p>${pastilleLot(x)} <span style="white-space:pre-wrap">${esc(x.f.prochaineFois)}</span></p>`).join('')}</div>` : '';
@@ -887,11 +896,11 @@ function afficherFournee(zone, lots) {
 
 // Coût de toute la fournée, replié, avec le détail de chaque recette.
 function coutFournee(lots) {
-  const c = lots.map(x => consommation(x.f, x.lignes));
+  const c = consommations(lots);
   if (!c.some(y => y.postes.length)) return '';
   const total = c.reduce((s, y) => s + y.total, 0), nb = lots.reduce((s, x) => s + x.nb, 0);
-  return `<details class="repli"><summary><span>${t('coutEstime')} · ${euros(total / nb)} ${t('parBougie')}</span><strong>${c.every(y => y.complet) ? '' : '≥ '}${euros(total)}</strong></summary>
-    ${lots.map(x => `<h4 class="titre-lot">${pastilleLot(x)} ${esc(x.f.nom)}</h4>${coutHtml(x.f, x.lignes, x.nb).replace(/<h3>.*?<\/h3>/, '').replace(/<p class="muted">.*?<\/p>/s, '')}`).join('')}</details>`;
+  return `<details class="repli"><summary><span>${t('coutEstime')} · ${euros(total / nb)} ${t('parBougie')}${avecManque(c.flatMap(y => y.postes))}</span><strong>${c.every(y => y.complet) ? '' : '≥ '}${euros(total)}</strong></summary>
+    ${lots.map((x, k) => `<h4 class="titre-lot">${pastilleLot(x)} ${esc(x.f.nom)}</h4>${coutHtml(c[k], x.nb).replace(/<h3>.*?<\/h3>/, '').replace(/<p class="muted">.*?<\/p>/s, '')}`).join('')}</details>`;
 }
 
 // Étapes d'une fournée à plusieurs recettes : d'abord tout ce qui se fait en commun,
@@ -989,6 +998,7 @@ function afficherResultat() {
       ${r.colorants.map(l => `<tr><td>${esc(l.nom)}<span class="pct">${pourcent(l.pct)} ${t('duPoidsTotal')}</span></td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
       <tr class="total"><td>${t('total')}</td><td class="num">${grammes(poidsTotal)}</td></tr>
     </table>
+    <button class="primary large" data-action="fabriquer">${t('fabriquer')}</button>
     ${couches.length ? `<h3>${t('couches')}</h3><table class="result petit">
       ${couches.map(c => {
         const p = poidsTotal * nombre(c.pct) / 100;
@@ -1002,10 +1012,9 @@ function afficherResultat() {
         return `<tr><td>${l.n} × ${esc(nomLigne(l))}</td>
           <td class="num">${t('cire').toLowerCase()} ${grammes(rp.cire)} · ${t('parfumTotal').toLowerCase()} ${grammes(rp.parfum)}</td></tr>`;
       }).join('')}</table>` : ''}
-    <button class="primary large" data-action="fabriquer">${t('fabriquer')}</button>
     ${(() => { const c = consommation(f, lignes); if (!c.postes.length) return '';
-      return `<details class="repli"><summary><span>${t('coutEstime')}${nbBougies > 1 ? ` · ${euros(c.total / nbBougies)} ${t('parBougie')}` : ''}</span><strong>${c.complet ? '' : '≥ '}${euros(c.total)}</strong></summary>
-        ${coutHtml(f, lignes, nbBougies).replace(/<h3>.*?<\/h3>/, '')}</details>`; })()}`;
+      return `<details class="repli"><summary><span>${t('coutEstime')}${nbBougies > 1 ? ` · ${euros(c.total / nbBougies)} ${t('parBougie')}` : ''}${avecManque(c.postes)}</span><strong>${c.complet ? '' : '≥ '}${euros(c.total)}</strong></summary>
+        ${coutHtml(c, nbBougies).replace(/<h3>.*?<\/h3>/, '')}</details>`; })()}`;
   if (zoneNotes) zoneNotes.innerHTML = (f.prochaineFois ? `<div class="card rappel note-fois"><h3>${t('prochaineFois')}</h3><p style="white-space:pre-wrap">${esc(f.prochaineFois)}</p></div>` : '')
     + (meches.length || f.design || f.notes ? `<div class="card texte-fiche">
       ${meches.length ? `<h3>${t('meche')}</h3><p>${meches.map(esc).join(', ')}</p>` : ''}
@@ -1236,6 +1245,23 @@ function vueFormule(id) {
       <a class="btn" href="${f.estNouvelle ? '#/formules' : `#/formule/${f.id}`}">${t('annuler')}</a>
     </div>
     <p class="muted">${t('photosAide')}</p>`;
+  retenirBrouillon();
+}
+
+// Ce que contenait le formulaire à l'ouverture, pour savoir s'il a été modifié.
+// Les photos ne comptent pas : elles sont enregistrées dès qu'on les ajoute.
+let initial = null, initialDe = null;
+const empreinte = () => JSON.stringify({ ...brouillon, photos: undefined });
+function retenirBrouillon() {
+  if (initialDe === brouillon) return;
+  lireFormulaire();
+  initial = empreinte();
+  initialDe = brouillon;
+}
+function brouillonModifie() {
+  if (!brouillon || initialDe !== brouillon || !app.querySelector('[data-champ]')) return false;
+  lireFormulaire();
+  return empreinte() !== initial;
 }
 
 function lireFormulaire() {
@@ -1321,6 +1347,7 @@ function vueContenant(id) {
       ${c.estNouvelle ? '' : `<button class="danger" data-action="supprimer-contenant">${t('supprimer')}</button>`}
       <a class="btn" href="#/contenants">${t('annuler')}</a>
     </div>`;
+  retenirBrouillon();
   afficherPhotos();
   document.getElementById('fichier-photos')?.addEventListener('change', async ev => {
     lireFormulaire();
@@ -1344,7 +1371,7 @@ function coutProduit(p) {
 
 // Range les bougies d'une fournée terminée : une ligne par recette et par pot ou moule.
 function rangerBougies(f, lignes) {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = aujourdhui();
   let total = 0;
   lignes.forEach(l => {
     const cle = l.contenant === 'perso' ? 'perso:' + nombre(l.poids) : l.contenant;
@@ -1420,28 +1447,21 @@ function vueBougie(id) {
 
 // --- Idées selon le stock ---
 
-// Pour une recette et un contenant : combien de bougies le stock permet, et ce qui bloque.
-// Une senteur absente du stock bloque ; une cire, couleur, un pot ou une mèche jamais
-// ajouté au stock ne bloque pas (on ne sait pas s'il en reste) mais est signalé.
+// Pour une recette et un contenant : combien de bougies les senteurs en stock permettent, et
+// laquelle bloque. Seules les senteurs comptent : cire, couleurs, pots et mèches sont ignorés.
 function possibles(f, contenant) {
-  const p = nombre(contenant.poids);
-  // Seules les senteurs comptent : cire, couleurs, pots et mèches sont ignorés.
-  const postes = consommation(f, [{ contenant: contenant.id, p, n: 1 }]).postes.filter(x => x.type === 'parfum');
+  const postes = consommation(f, [{ contenant: contenant.id, p: nombre(contenant.poids), n: 1 }]).postes.filter(x => x.type === 'parfum');
   let max = Infinity;
   const limites = [];
   const manquants = [];
-  const nonSuivis = [];
   postes.forEach(x => {
-    if (!x.article) {
-      if (x.type === 'parfum') { manquants.push(x.nom); max = 0; } else nonSuivis.push(x.nom);
-      return;
-    }
+    if (!x.article) { manquants.push(x.nom); max = 0; return; }
     const n = Math.floor(Math.max(0, nombre(x.article.quantite)) / x.quantite + 1e-9);
     if (n < max) { max = n; limites.length = 0; }
-    if (n === max) limites.push(x.type === 'pot' ? t('typeNom').pot.toLowerCase() + 's' : x.type === 'meche' ? `${t('typeNom').meche.toLowerCase()} ${x.nom}` : x.nom);
-    if (n === 0) manquants.push(x.type === 'parfum' && nombre(x.article.quantite) > 0 ? t('pasAssez', x.nom) : x.nom);
+    if (n === max) limites.push(x.nom);
+    if (n === 0) manquants.push(nombre(x.article.quantite) > 0 ? t('pasAssez', x.nom) : x.nom);
   });
-  return { max: max === Infinity ? null : max, limites, manquants, nonSuivis };
+  return { max: max === Infinity ? null : max, limites, manquants };
 }
 
 function vueIdees() {
@@ -1459,18 +1479,17 @@ function vueIdees() {
     if (!contenants.length) {
       // Sans contenant, on regarde seulement si les senteurs sont en stock.
       const manquants = f.parfums.filter(l => l.nom && !etat.stock.some(a => a.type === 'parfum' && memeNom(a.nom, l.nom) && nombre(a.quantite) > 0)).map(l => l.nom);
-      (manquants.length ? presque : faisables).push({ f, tailles: [], manquants, nonSuivis: [] });
+      (manquants.length ? presque : faisables).push({ f, tailles: [], manquants });
       return;
     }
     const tailles = contenants.map(c => ({ c, ...possibles(f, c) }));
     const ok = tailles.filter(x => x.max === null || x.max > 0);
-    const nonSuivis = [...new Set(tailles.flatMap(x => x.nonSuivis))];
     if (ok.length) {
       const limites = ok.filter(x => x.limites.length).map(x => `${x.c.nom} → ${x.limites.join(', ')}`);
-      faisables.push({ f, tailles: ok, limites, nonSuivis, grammes: Math.max(...ok.map(x => x.max === null ? Infinity : x.max * nombre(x.c.poids))) });
+      faisables.push({ f, tailles: ok, limites, grammes: Math.max(...ok.map(x => x.max === null ? Infinity : x.max * nombre(x.c.poids))) });
     } else {
       // Ce qui manque pour la plus petite taille.
-      presque.push({ f, tailles: [], manquants: tailles[0].manquants, nonSuivis });
+      presque.push({ f, tailles: [], manquants: tailles[0].manquants });
     }
   });
   // D'abord les favoris, puis celles qui permettent de couler le plus.
@@ -1490,7 +1509,7 @@ function vueIdees() {
       ${!faisable ? `<div class="sub warn">${t('manque', x.manquants.map(esc).join(', '))}</div>` : ''}
     </div>${!faisable || !x.tailles.length ? `<button class="small" data-action="calculer" data-id="${x.f.id}">${t('calculer')}</button>` : ''}</li>`;
 
-  app.innerHTML = `<p><a href="#/formules">${t('retour')}</a></p>
+  app.innerHTML = `<div class="entete-fiche"><a class="btn small" href="#/formules">${t('retour')}</a></div>
     <h2>${t('idees')}</h2>
     <p class="muted">${t('ideesAide')}</p>
     ${!etat.stock.some(a => a.type === 'parfum') ? `<div class="card rappel">${t('ideesSansStock')} <a href="#/stock">${t('stock')}</a></div>` : ''}
@@ -1540,7 +1559,6 @@ function vueArticle(id) {
   }
   const a = brouillon;
   const u = t('unites')[UNITE[a.type]];
-  const aujourdhui = new Date().toISOString().slice(0, 10);
   app.innerHTML = `
     <div class="entete-fiche"><a class="btn small" href="#/stock">${t('retourStock')}</a></div>
     <h2>${a.estNouvelle ? t('nouvelArticleTitre') : esc(a.nom)}</h2>
@@ -1570,7 +1588,7 @@ function vueArticle(id) {
     <div class="card">
       <h3 style="margin-top:0">${t('nouvelAchat')}</h3>
       <div class="grid3">
-        <div><label for="a-date">${t('date')}</label><input id="a-date" type="date" data-conv="a" value="${aujourdhui}"></div>
+        <div><label for="a-date">${t('date')}</label><input id="a-date" type="date" data-conv="a" value="${aujourdhui()}"></div>
         <div><label for="a-qte">${t('quantiteAchetee', u)}</label><input id="a-qte" inputmode="decimal"></div>
         ${champMontant('a', t('prixPaye').replace(/ \(.*\)$/, ''))}
       </div>
@@ -1586,6 +1604,7 @@ function vueArticle(id) {
       ${a.estNouvelle ? '' : `<button class="danger" data-action="supprimer-article">${t('supprimer')}</button>`}
       <a class="btn" href="#/stock">${t('annuler')}</a>
     </div>`;
+  retenirBrouillon();
 }
 
 // Enregistre le brouillon d'article dans le stock. Renommer une cire ou une senteur
@@ -1669,7 +1688,7 @@ function vueRapport() {
       <div class="tuile ${an.e - an.s < 0 ? 'neg' : 'pos'}"><span class="l">${t('solde')}</span><span class="v">${euros(an.e - an.s)}</span><span class="d">${an.e - an.s < 0 ? t('tSoldeNeg') : t('tSoldePos')}</span></div>
     </div>
     ${mois.length ? `<div class="card"><h3 style="margin-top:0">${t('mois')}</h3><table class="result petit moisT">
-        <tr><td></td><td></td><td class="num muted">${t('entrees')}</td><td class="num muted">${t('sorties')}</td><td class="num muted">${t('solde')}</td></tr>
+        <tr><td></td><td class="barres"></td><td class="num muted">${t('entrees')}</td><td class="num muted">${t('sorties')}</td><td class="num muted">${t('solde')}</td></tr>
         ${(() => { const max = Math.max(...mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return Math.max(x.e, x.s); }), 1);
           return mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return `<tr><td>${nomMois(m)}</td>
           <td class="barres"><i class="e" style="width:${x.e / max * 100}%"></i><i class="s" style="width:${x.s / max * 100}%"></i></td>
@@ -1680,7 +1699,7 @@ function vueRapport() {
       <div class="grid2">
         <div><label for="m-sens">${t('type')}</label>
           <select id="m-sens"><option value="sortie">${t('sortie')}</option><option value="entree">${t('entree')}</option></select></div>
-        <div><label for="m-date">${t('date')}</label><input id="m-date" type="date" data-conv="m" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div><label for="m-date">${t('date')}</label><input id="m-date" type="date" data-conv="m" value="${aujourdhui()}"></div>
       </div>
       <div class="grid3">
         <div><label for="m-libelle">${t('libelle')}</label><input id="m-libelle" placeholder="${t('exLibelle')}"></div>
@@ -1737,10 +1756,11 @@ function fenetreVente(p) {
     if (choix === 'plus' || choix === 'moins') { champN.value = lireN() + (choix === 'plus' ? 1 : -1); champN.value = lireN(); majTotal(); return; }
     if (choix !== 'valider') return;
     const n = lireN();
+    if (!fond.querySelector('#v-prix').value.trim()) { toast(t('prixVide')); fond.querySelector('#v-prix').focus(); return; }
     const montant = nombre(fond.querySelector('#v-prix').value);
     const mode = fond.querySelector('#v-mode').value;
     // Le prix enregistré est le total de la vente ; le prix par bougie sert de proposition la prochaine fois.
-    p.ventes.push({ date: new Date().toISOString().slice(0, 10), n, prix: montant * n, mode });
+    p.ventes.push({ date: aujourdhui(), n, prix: montant * n, mode });
     p.quantite = Math.max(0, p.quantite - n);
     if (p.prixVente === '' && montant) p.prixVente = montant;
     etat.reglages.dernierMode = mode;
@@ -1761,7 +1781,7 @@ function exporterCsv() {
   const lignes = [[t('date'), t('libelle'), t('paiement'), t('montant'), t('origine')].map(cellule).join(sep),
     ...tousMouvements().map(m => [m.date, cellule(m.libelle), cellule(m.mode ? t('modes')[m.mode] : ''), nb(m.montant),
       cellule(m.origine ? `${nb(m.origine.montant)} ${m.origine.devise} (${t('taux', m.origine.devise, etat.reglages.devise)} ${m.origine.taux})` : '')].join(sep))];
-  const nom = `bougies-rapport-${new Date().toISOString().slice(0, 10)}.csv`;
+  const nom = `bougies-rapport-${aujourdhui()}.csv`;
   partagerFichier(new File(['﻿' + lignes.join('\r\n')], nom, { type: 'text/csv' }))
     .then(ok => ok && toast(t('exportCree')))
     .catch(() => toast(t('sauvegardeEchouee')));
@@ -1821,7 +1841,7 @@ function vueReglages() {
 
 function vueVersions() {
   const date = d => new Date(d + 'T12:00:00').toLocaleDateString(locale(), { dateStyle: 'long' });
-  app.innerHTML = `<p><a href="#/reglages">${t('retourReglages')}</a></p>
+  app.innerHTML = `<div class="entete-fiche"><a class="btn small" href="#/reglages">${t('retourReglages')}</a></div>
     <h2>${t('nouveautes')}</h2>
     ${VERSIONS.map(x => `<div class="card">
       <h3 style="margin-top:0">V${esc(x.v)} · ${esc(x.titre)}</h3>
@@ -1837,8 +1857,7 @@ async function exporter() {
     const photo = await lirePhoto(id);
     if (photo) donnees.photos[id] = photo;
   }
-  const date = new Date().toISOString().slice(0, 10);
-  const nom = `bougies-sauvegarde-${date}.json`;
+  const nom = `bougies-sauvegarde-${aujourdhui()}.json`;
   const fichier = new File([JSON.stringify(donnees, null, 2)], nom, { type: 'application/json' });
   try {
     if (!await partagerFichier(fichier)) return;
@@ -1905,6 +1924,7 @@ async function chargerRecettes() {
 
 function importer(ev) {
   const fichier = ev.target.files[0];
+  ev.target.value = ''; // sinon, après « Annuler », choisir le même fichier ne fait plus rien
   if (!fichier) return;
   const lecteur = new FileReader();
   lecteur.onload = async () => {
@@ -1969,6 +1989,10 @@ let verrouEcran;
 async function garderEcranAllume() {
   try { verrouEcran = await navigator.wakeLock?.request('screen'); } catch (e) { /* pas grave */ }
 }
+// L'iPad lâche l'écran allumé quand on passe dans une autre app : on le redemande au retour.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && location.hash === '#/fabrication') garderEcranAllume();
+});
 function liberer() {
   verrouEcran?.release?.();
   verrouEcran = null;
@@ -2000,7 +2024,7 @@ function vueFabrication() {
       </li>`).join('')}
     </ol>
     <div class="colle">
-    ${(c => c ? `<div class="card">${c.replace('<h3>', '<h3 style="margin-top:0">')}</div>` : '')(coutHtml(f, lignes, nb))}
+    ${(c => c ? `<div class="card">${c.replace('<h3>', '<h3 style="margin-top:0">')}</div>` : '')(coutHtml(consommation(f, lignes), nb))}
     <div class="card">
       <label for="notes-fournee" style="margin-top:0">${t('notesFournee')}</label>
       <textarea id="notes-fournee" placeholder="${t('exNotesFournee')}">${esc(fab.notes)}</textarea>
@@ -2239,7 +2263,7 @@ app.addEventListener('click', ev => {
       if (!libelle || !(nombre(document.getElementById('m-prix').value) > 0)) { toast(t('libelleMontant')); return; }
       if (!lu) { toast(t('tauxManquant')); return; }
       const montant = lu.montant;
-      etat.mouvements.push({ id: nouvelId(), date: document.getElementById('m-date').value || new Date().toISOString().slice(0, 10),
+      etat.mouvements.push({ id: nouvelId(), date: document.getElementById('m-date').value || aujourdhui(),
         sens: document.getElementById('m-sens').value, libelle, montant, mode: document.getElementById('m-mode').value, ...(lu.origine && { origine: lu.origine }) });
       enregistrer();
       toast(t('mouvementAjoute'));
@@ -2267,7 +2291,7 @@ app.addEventListener('click', ev => {
       const champ = document.getElementById('s-quantite');
       const avant = champ.value;
       champ.value = Math.round((nombre(avant) + quantite) * 10) / 10;
-      brouillon.achats.push({ date: document.getElementById('a-date').value || new Date().toISOString().slice(0, 10), quantite, prix: lu.montant, ...(lu.origine && { origine: lu.origine }) });
+      brouillon.achats.push({ date: document.getElementById('a-date').value || aujourdhui(), quantite, prix: lu.montant, ...(lu.origine && { origine: lu.origine }) });
       if (!sauverArticle()) { brouillon.achats.pop(); champ.value = avant; return; }
       toast(t('achatAjoute'));
       majBadge();
@@ -2378,9 +2402,15 @@ function toast(msg) {
   minuteurToast = setTimeout(() => el.classList.remove('show'), 2200);
 }
 
-window.addEventListener('hashchange', () => {
-  // Quitter un formulaire sans enregistrer abandonne le brouillon.
-  if (!/^#\/(formule\/[^/]+\/modifier|contenant\/|stock\/)/.test(location.hash)) brouillon = null;
+window.addEventListener('hashchange', ev => {
+  // Quitter un formulaire abandonne le brouillon, après confirmation s'il a été modifié.
+  if (!/^#\/(formule\/[^/]+\/modifier|contenant\/|stock\/)/.test(location.hash)) {
+    if (brouillonModifie() && !confirm(t('quitterSansEnregistrer'))) {
+      history.replaceState(null, '', new URL(ev.oldURL).hash);
+      return;
+    }
+    brouillon = null;
+  }
   route();
 });
 // Après le chargement de tous les scripts (facture.js complète app.js).

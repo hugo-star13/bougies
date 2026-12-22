@@ -333,13 +333,13 @@ function analyserFacture(lignesTexte) {
 }
 
 function preparerVerification(lu, apercus, texte) {
-  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const jour = aujourdhui();
   facture = {
     etape: 'verif',
     apercus,
     texte,
     fournisseur: lu.fournisseur || '',
-    date: /^\d{4}-\d{2}-\d{2}$/.test(lu.date) && lu.date <= aujourdhui && !isNaN(new Date(lu.date)) ? lu.date : aujourdhui,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(lu.date) && lu.date <= jour && !isNaN(new Date(lu.date)) ? lu.date : jour,
     devise: DEVISES_FACTURE.includes(lu.devise) ? lu.devise : etat.reglages.devise,
     taux: '',
     tauxNote: '',
