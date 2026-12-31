@@ -120,9 +120,10 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   const ecouteurs = {};
   const misEnCache = [];
   const ctx = {
-    self: { addEventListener: (n, f) => { ecouteurs[n] = f; } },
+    URL,
+    self: { location: new URL('https://x/sw.js'), addEventListener: (n, f) => { ecouteurs[n] = f; } },
     caches: { open: async () => ({ put: (r, rep) => misEnCache.push(rep) }), match: async () => 'copie gardée' },
-    fetch: async () => ({ ok: false, status: 503, clone() { return this; } }),
+    fetch: async () => ({ ok: false, status: 503, type: 'basic', clone() { return this; } }),
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(RACINE, 'sw.js'), 'utf8'), ctx);
@@ -130,8 +131,38 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal(await reponse, 'copie gardée');
   assert.equal(misEnCache.length, 0);
-  // Une bonne réponse, elle, est gardée.
-  ctx.fetch = async () => ({ ok: true, status: 200, clone() { return this; } });
+  // Une réponse non basic (cors/opaque) n'est pas mise en cache.
+  ctx.fetch = async () => ({ ok: true, status: 200, type: 'cors', clone() { return this; } });
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
+  await new Promise(r => setImmediate(r));
+  assert.equal(misEnCache.length, 0);
+  // Une bonne réponse basic, elle, est gardée.
+  ctx.fetch = async () => ({ ok: true, status: 200, type: 'basic', clone() { return this; } });
+  ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
+  assert.equal((await reponse).status, 200);
+  await new Promise(r => setImmediate(r));
+  assert.equal(misEnCache.length, 1);
+});
+
+test('hors ligne : les requêtes externes (devises) ne sont ni interceptées ni mises en cache', async () => {
+  const ecouteurs = {};
+  const misEnCache = [];
+  let appelsFetch = 0;
+  const ctx = {
+    URL,
+    self: { location: new URL('https://x/sw.js'), addEventListener: (n, f) => { ecouteurs[n] = f; } },
+    caches: { open: async () => ({ put: (r, rep) => misEnCache.push({ r, rep }) }), match: async () => 'copie gardée' },
+    fetch: async () => { appelsFetch++; return { ok: true, status: 200, type: 'cors', clone() { return this; } }; },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(RACINE, 'sw.js'), 'utf8'), ctx);
+  let intercepte = false;
+  ecouteurs.fetch({
+    request: { method: 'GET', url: 'https://api.frankfurter.app/latest?from=EUR&to=CHF' },
+    respondWith: () => { intercepte = true; },
+  });
+  assert.equal(intercepte, false);
+  assert.equal(appelsFetch, 0);
+  assert.equal(misEnCache.length, 0);
 });
