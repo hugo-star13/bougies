@@ -395,7 +395,19 @@ function nouvelId() {
 // La formule ne garde que la liste de leurs identifiants (formule.photos).
 
 const PHOTO_COTE_MAX = 1400;
+const PHOTO_TAILLE_MAX = 5 * 1024 * 1024;
+const PHOTOS_IMPORT_MAX = 500;
+const PHOTO_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const PHOTO_DATA_URL_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 let baseDePhotos;
+
+function estIdPhotoValide(id) {
+  return typeof id === 'string' && PHOTO_ID_RE.test(id);
+}
+
+function estPhotoValide(src) {
+  return typeof src === 'string' && src.length <= PHOTO_TAILLE_MAX && PHOTO_DATA_URL_RE.test(src);
+}
 
 function basePhotos() {
   baseDePhotos = baseDePhotos || new Promise((ok, ko) => {
@@ -458,7 +470,9 @@ async function ajouterPhotos(formule, fichiers) {
 // Remplit les <img data-photo="id"> une fois les photos lues.
 function afficherPhotos() {
   app.querySelectorAll('img[data-photo]').forEach(async img => {
-    img.src = (await lirePhoto(img.dataset.photo)) || '';
+    const id = img.dataset.photo;
+    const src = estIdPhotoValide(id) ? await lirePhoto(id) : '';
+    img.src = estPhotoValide(src) ? src : '';
   });
 }
 
@@ -1154,13 +1168,16 @@ function vueFiche(id) {
 function voirPhoto(objet, photoId, rafraichir) {
   const fond = document.createElement('div');
   fond.className = 'visionneuse';
-  fond.innerHTML = `<img data-photo="${photoId}" alt="">
+  fond.innerHTML = `<img data-photo="${esc(photoId)}" alt="">
     <div class="actions">
       <button class="danger" data-v="supprimer">${t('supprimer')}</button>
       <button class="primary" data-v="fermer">${t('fermer')}</button>
     </div>`;
   document.body.appendChild(fond);
-  lirePhoto(photoId).then(src => { fond.querySelector('img').src = src || ''; });
+  (estIdPhotoValide(photoId) ? lirePhoto(photoId) : Promise.resolve('')).then(src => {
+    const img = fond.querySelector('img');
+    if (img) img.src = estPhotoValide(src) ? src : '';
+  });
   fond.addEventListener('click', async ev => {
     const choix = ev.target.dataset.v;
     if (choix === 'supprimer') {
@@ -1933,11 +1950,26 @@ function importer(ev) {
       if (!Array.isArray(donnees.formules) || !Array.isArray(donnees.contenants)) throw new Error('format');
       if (!confirm(t('confirmerRestauration', donnees.formules.length, donnees.contenants.length))) return;
       await photos('readwrite', s => s.clear());
-      for (const [id, photo] of Object.entries(donnees.photos || {})) await ecrirePhoto(id, photo);
+      const photosImportees = donnees.photos && typeof donnees.photos === 'object' && !Array.isArray(donnees.photos)
+        ? donnees.photos : {};
+      const photosAcceptees = new Set();
+      for (const [id, photo] of Object.entries(photosImportees)) {
+        if (photosAcceptees.size >= PHOTOS_IMPORT_MAX) break;
+        if (!estIdPhotoValide(id) || !estPhotoValide(photo)) continue;
+        await ecrirePhoto(id, photo);
+        photosAcceptees.add(id);
+      }
       delete donnees.photos;
       // La langue choisie sur cet appareil reste celle en cours.
       const langue = etat.reglages.langue;
       etat = depuisDonnees(donnees);
+      for (const item of [...etat.formules, ...etat.contenants]) {
+        if (Array.isArray(item.photos)) {
+          item.photos = item.photos.filter(id => estIdPhotoValide(id) && photosAcceptees.has(id));
+        } else if ('photos' in item) {
+          item.photos = [];
+        }
+      }
       etat.reglages.langue = langue;
       etat.ui = {};
       enregistrer();
