@@ -9,6 +9,11 @@
 
 const DEVISES_FACTURE = ['CHF', 'EUR', 'USD', 'GBP'];
 const FRAIS = ['repartir', 'depense', 'ignorer'];
+const PDF_TAILLE_MAX_MO = 20;
+const PDF_TAILLE_MAX = PDF_TAILLE_MAX_MO * 1024 * 1024;
+const PDF_PAGES_MAX = 15;
+const PDF_COTE_MAX = 1800;
+const PDF_PIXELS_MAX = 4_000_000;
 
 const TEXTES_FACTURE = {
   fr: {
@@ -36,6 +41,8 @@ const TEXTES_FACTURE = {
     erreurLecture: 'Ce fichier n’a pas pu être lu. Vérifiez qu’il s’agit bien du PDF de la facture.',
     erreurScan: 'Ce PDF ne contient pas de texte (c’est une image scannée). Il faut le PDF envoyé par le fournisseur, ou saisir l’achat à la main dans l’article.',
     erreurChargement: 'Le lecteur de PDF n’a pas pu se charger. Vérifiez la connexion internet (nécessaire la première fois).',
+    erreurTaille: max => `Ce PDF est trop volumineux (maximum ${max} Mo).`,
+    erreurPages: max => `Ce PDF contient trop de pages (maximum ${max} pages).`,
     abandonnerFacture: 'Abandonner cette facture ? Rien n’a été ajouté au stock.',
     offertDetail: 'offert',
   },
@@ -64,6 +71,8 @@ const TEXTES_FACTURE = {
     erreurLecture: 'This file could not be read. Check that it is the invoice PDF.',
     erreurScan: 'This PDF has no text (it is a scanned image). Use the PDF sent by the supplier, or enter the purchase by hand in the item.',
     erreurChargement: 'The PDF reader could not load. Check the internet connection (needed the first time).',
+    erreurTaille: max => `This PDF is too large (maximum ${max} MB).`,
+    erreurPages: max => `This PDF has too many pages (maximum ${max} pages).`,
     abandonnerFacture: 'Drop this invoice? Nothing has been added to stock.',
     offertDetail: 'free',
   },
@@ -97,55 +106,106 @@ async function pdfjs() {
 class ErreurFacture extends Error {}
 
 function apercu(source) {
-  const echelle = Math.min(1, 900 / Math.max(source.width, source.height));
+  const maxCote = Math.max(source.width, source.height);
+  if (!(maxCote > 0)) return '';
+  const echelle = Math.min(1, 900 / maxCote);
   const c = document.createElement('canvas');
-  c.width = Math.round(source.width * echelle);
-  c.height = Math.round(source.height * echelle);
-  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8);
+  c.width = Math.max(1, Math.round(source.width * echelle));
+  c.height = Math.max(1, Math.round(source.height * echelle));
+  try {
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.8);
+  } finally {
+    c.width = 0;
+    c.height = 0;
+  }
 }
 
 // Texte d'un PDF : les morceaux de même hauteur forment une ligne, de gauche à droite.
-async function textePdf(fichier, apercus, lib) {
-  const doc = await lib.getDocument({ data: new Uint8Array(await fichier.arrayBuffer()) }).promise;
-  const lignes = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n);
-    const vue = page.getViewport({ scale: 2 });
-    const canvas = document.createElement('canvas');
-    canvas.width = vue.width;
-    canvas.height = vue.height;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vue }).promise;
-    apercus.push(apercu(canvas));
-    const contenu = await page.getTextContent();
-    const morceaux = contenu.items.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], fin: i.transform[4] + i.width, str: i.str }));
-    if (!morceaux.length) continue;
-    morceaux.sort((a, b) => b.y - a.y || a.x - b.x);
-    let ligne = [];
-    const finir = () => {
-      if (!ligne.length) return;
-      ligne.sort((a, b) => a.x - b.x);
-      lignes.push(ligne.reduce((s, m, i) => s + (i && m.x - ligne[i - 1].fin > 2 ? '  ' : '') + m.str, ''));
-      ligne = [];
-    };
-    for (const m of morceaux) {
-      if (ligne.length && Math.abs(ligne[0].y - m.y) > 3) finir();
-      ligne.push(m);
-    }
-    finir();
+async function textePdf(fichier, apercus, lib, limites = { taille: 0, pages: 0 }) {
+  if (typeof fichier.size === 'number' && (fichier.size > PDF_TAILLE_MAX || limites.taille + fichier.size > PDF_TAILLE_MAX)) {
+    throw new ErreurFacture(t('erreurTaille', PDF_TAILLE_MAX_MO));
   }
-  if (!lignes.length) throw new ErreurFacture(t('erreurScan'));
-  return lignes;
+  const tampon = await fichier.arrayBuffer();
+  if (tampon.byteLength > PDF_TAILLE_MAX || limites.taille + tampon.byteLength > PDF_TAILLE_MAX) {
+    throw new ErreurFacture(t('erreurTaille', PDF_TAILLE_MAX_MO));
+  }
+  limites.taille += tampon.byteLength;
+  const doc = await lib.getDocument({ data: new Uint8Array(tampon) }).promise;
+  try {
+    if (doc.numPages > PDF_PAGES_MAX || limites.pages + doc.numPages > PDF_PAGES_MAX) {
+      throw new ErreurFacture(t('erreurPages', PDF_PAGES_MAX));
+    }
+    limites.pages += doc.numPages;
+    const lignes = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      try {
+        const base = page.getViewport({ scale: 1 });
+        if (base.width > 0 && base.height > 0 && Number.isFinite(base.width) && Number.isFinite(base.height)) {
+          const echelle = Math.min(
+            2,
+            PDF_COTE_MAX / Math.max(base.width, base.height),
+            Math.sqrt(PDF_PIXELS_MAX / (base.width * base.height)),
+          );
+          const vue = page.getViewport({ scale: echelle });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.min(PDF_COTE_MAX, Math.floor(vue.width)));
+          canvas.height = Math.max(1, Math.min(PDF_COTE_MAX, Math.floor(vue.height)));
+          try {
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport: vue }).promise;
+            const img = apercu(canvas);
+            if (img) apercus.push(img);
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        }
+        const contenu = await page.getTextContent();
+        const morceaux = contenu.items.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], fin: i.transform[4] + i.width, str: i.str }));
+        if (!morceaux.length) continue;
+        morceaux.sort((a, b) => b.y - a.y || a.x - b.x);
+        let ligne = [];
+        const finir = () => {
+          if (!ligne.length) return;
+          ligne.sort((a, b) => a.x - b.x);
+          lignes.push(ligne.reduce((s, m, i) => s + (i && m.x - ligne[i - 1].fin > 2 ? '  ' : '') + m.str, ''));
+          ligne = [];
+        };
+        for (const m of morceaux) {
+          if (ligne.length && Math.abs(ligne[0].y - m.y) > 3) finir();
+          ligne.push(m);
+        }
+        finir();
+      } finally {
+        page.cleanup?.();
+      }
+    }
+    if (!lignes.length) throw new ErreurFacture(t('erreurScan'));
+    return lignes;
+  } finally {
+    await doc.destroy?.();
+  }
 }
 
 async function lireFacture(fichiers) {
   facture = { etape: 'lecture', apercus: [] };
   vueFacture();
   try {
+    const limites = { taille: 0, pages: 0 };
+    let tailleDeclaree = 0;
+    for (const f of fichiers) {
+      if (typeof f.size === 'number') {
+        tailleDeclaree += f.size;
+        if (f.size > PDF_TAILLE_MAX || tailleDeclaree > PDF_TAILLE_MAX) {
+          throw new ErreurFacture(t('erreurTaille', PDF_TAILLE_MAX_MO));
+        }
+      }
+    }
     let lib;
     try { lib = await pdfjs(); } catch (e) { throw new ErreurFacture(t('erreurChargement')); }
     const lignes = [];
-    for (const f of fichiers) lignes.push(...await textePdf(f, facture.apercus, lib));
+    for (const f of fichiers) lignes.push(...await textePdf(f, facture.apercus, lib, limites));
     preparerVerification(analyserFacture(lignes), facture.apercus, lignes);
   } catch (e) {
     console.error(e);

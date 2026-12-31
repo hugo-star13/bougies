@@ -135,3 +135,148 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+function appAvecPdf(pagesParDoc, { langue = 'fr' } = {}) {
+  const canevas = [];
+  const stats = { getDocument: 0, rendus: 0, destroy: 0, cleanup: 0 };
+  const donnees = donneesV219();
+  donnees.reglages.langue = langue;
+  const pdfjsLib = {
+    GlobalWorkerOptions: {},
+    getDocument() {
+      const conf = pagesParDoc[stats.getDocument++] || { numPages: 1, w: 595, h: 842 };
+      return {
+        promise: Promise.resolve({
+          numPages: conf.numPages,
+          async getPage(n) {
+            return {
+              getViewport({ scale }) { return { width: conf.w * scale, height: conf.h * scale }; },
+              render() { stats.rendus++; return { promise: Promise.resolve() }; },
+              async getTextContent() {
+                return { items: [{ str: `Cire de soja 5 kg  1  45.00  45.00`, transform: [1, 0, 0, 1, 10, 700 - n], width: 200 }] };
+              },
+              cleanup() { stats.cleanup++; },
+            };
+          },
+          async destroy() { stats.destroy++; },
+        }),
+      };
+    },
+  };
+  const app = chargerApp(donnees, {
+    pdfjsLib,
+    console: { ...console, error() {} },
+  });
+  const creer = app.document.createElement;
+  app.document.createElement = tag => {
+    const el = creer(tag);
+    if (tag === 'canvas') {
+      let w = 0, h = 0;
+      const suivi = { maxW: 0, maxH: 0, maxPixels: 0, el };
+      Object.defineProperties(el, {
+        width: { get: () => w, set: v => { w = v; suivi.maxW = Math.max(suivi.maxW, v); suivi.maxPixels = Math.max(suivi.maxPixels, w * h); } },
+        height: { get: () => h, set: v => { h = v; suivi.maxH = Math.max(suivi.maxH, v); suivi.maxPixels = Math.max(suivi.maxPixels, w * h); } },
+      });
+      el.getContext = () => ({ drawImage() {} });
+      el.toDataURL = () => 'data:image/jpeg;base64,ok';
+      canevas.push(suivi);
+    }
+    return el;
+  };
+  app.document.head.appendChild = s => { s.onload?.(); };
+  return { app, canevas, stats };
+}
+
+test('facture PDF : taille excessive refusée avant arrayBuffer() et sans size déclaré', async () => {
+  const { app, stats } = appAvecPdf([{ numPages: 1, w: 595, h: 842 }]);
+  let arrayBufferAppele = false;
+  const grosFichier = {
+    name: 'huge-100mb.pdf',
+    size: 100 * 1024 * 1024,
+    async arrayBuffer() { arrayBufferAppele = true; return new ArrayBuffer(0); },
+  };
+  await assert.rejects(
+    () => app.textePdf(grosFichier, [], app.pdfjsLib),
+    err => err instanceof app.lire('ErreurFacture') && /20 Mo/.test(err.message),
+  );
+  assert.equal(arrayBufferAppele, false);
+
+  await app.lireFacture([grosFichier]);
+  assert.equal(arrayBufferAppele, false);
+  assert.equal(app.lire('facture.etape'), 'erreur');
+  assert.match(app.lire('facture.erreur'), /20 Mo/);
+  assert.equal(stats.getDocument, 0);
+
+  // Sans propriété size : la taille réelle de l'ArrayBuffer est quand même contrôlée.
+  const sansTaille = {
+    name: 'sans-size.pdf',
+    async arrayBuffer() { return new ArrayBuffer(21 * 1024 * 1024); },
+  };
+  await app.lireFacture([sansTaille]);
+  assert.equal(app.lire('facture.etape'), 'erreur');
+  assert.match(app.lire('facture.erreur'), /20 Mo/);
+  assert.equal(stats.getDocument, 0);
+
+  // Message localisé en anglais.
+  const en = appAvecPdf([], { langue: 'en' });
+  await en.app.lireFacture([grosFichier]);
+  assert.equal(en.app.lire('facture.etape'), 'erreur');
+  assert.match(en.app.lire('facture.erreur'), /20 MB/);
+});
+
+test('facture PDF : trop de pages (fichier unique ou cumul) refusé avec doc.destroy()', async () => {
+  const { app, stats } = appAvecPdf([{ numPages: 60, w: 595, h: 842 }]);
+  const fichier = { name: '60-pages.pdf', size: 1024, async arrayBuffer() { return new ArrayBuffer(16); } };
+  await app.lireFacture([fichier]);
+  assert.equal(app.lire('facture.etape'), 'erreur');
+  assert.match(app.lire('facture.erreur'), /15 pages/);
+  assert.equal(stats.rendus, 0);
+  assert.equal(stats.destroy, 1);
+
+  // Cumul sur plusieurs fichiers : 10 + 10 = 20 > 15.
+  const multi = appAvecPdf([
+    { numPages: 10, w: 595, h: 842 },
+    { numPages: 10, w: 595, h: 842 },
+  ]);
+  await multi.app.lireFacture([fichier, fichier]);
+  assert.equal(multi.app.lire('facture.etape'), 'erreur');
+  assert.match(multi.app.lire('facture.erreur'), /15 pages/);
+  assert.equal(multi.stats.rendus, 10);
+  assert.equal(multi.stats.destroy, 2);
+});
+
+test('facture PDF : MediaBox géant borné, page 0×0 tolérée, A4 inchangé et canevas libérés', async () => {
+  // MediaBox 14400 × 14400 : borné à <= 1800 px de côté et <= 4 Mpx, puis canevas remis à 0.
+  const geant = appAvecPdf([{ numPages: 1, w: 14400, h: 14400 }]);
+  const f = { name: 'oversized-mediabox.pdf', size: 512, async arrayBuffer() { return new ArrayBuffer(16); } };
+  await geant.app.lireFacture([f]);
+  assert.equal(geant.app.lire('facture.etape'), 'verif');
+  assert.equal(geant.stats.rendus, 1);
+  assert.equal(geant.stats.destroy, 1);
+  assert.equal(geant.stats.cleanup, 1);
+  assert.equal(geant.canevas.length, 2);
+  for (const c of geant.canevas) {
+    assert.ok(c.maxW <= 1800 && c.maxH <= 1800, `dimensions non bornées : ${c.maxW}×${c.maxH}`);
+    assert.ok(c.maxPixels <= 4_000_000, `trop de pixels : ${c.maxPixels}`);
+    assert.equal(c.el.width, 0);
+    assert.equal(c.el.height, 0);
+  }
+
+  // Page malformée 0×0 : ne divise pas par zéro et lit quand même le texte.
+  const zero = appAvecPdf([{ numPages: 1, w: 0, h: 0 }]);
+  await zero.app.lireFacture([f]);
+  assert.equal(zero.app.lire('facture.etape'), 'verif');
+  assert.equal(zero.stats.rendus, 0);
+  assert.equal(zero.stats.destroy, 1);
+
+  // Page A4 standard (595×842) : rendue à l'échelle 2 (1190×1684) comme avant.
+  const a4 = appAvecPdf([{ numPages: 1, w: 595, h: 842 }]);
+  await a4.app.lireFacture([f]);
+  assert.equal(a4.app.lire('facture.etape'), 'verif');
+  assert.equal(a4.canevas[0].maxW, 1190);
+  assert.equal(a4.canevas[0].maxH, 1684);
+  assert.equal(a4.canevas[0].el.width, 0);
+  assert.equal(a4.canevas[0].el.height, 0);
+  assert.equal(a4.canevas[1].el.width, 0);
+  assert.equal(a4.canevas[1].el.height, 0);
+});
