@@ -135,3 +135,121 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('normalisation : lignesValides filtre les lignes nulles et arrondit les quantités', () => {
+  const app = chargerApp(donneesV219());
+  const res = app.lire(`lignesValides([
+    { contenant: 'c1', poids: '', n: 2.6 },
+    { contenant: 'c1', poids: '', n: 0 },
+    { contenant: 'c1', poids: '', n: -3 },
+    { contenant: 'perso', poids: 0, n: 2 },
+    { contenant: 'perso', poids: 120, n: 1.4 },
+  ])`);
+  assert.deepEqual([...res].map(l => ({ p: l.p, n: l.n })), [{ p: 150, n: 3 }, { p: 120, n: 1 }]);
+  assert.deepEqual([...app.lire('lignesValides(undefined)')], []);
+});
+
+test('calcul : affichage simple, repli si un seul lot valide, et affichage fournée', () => {
+  const d = donneesV219();
+  d.formules[0].colorants = [{ nom: 'Rouge carmin', pct: 0.2 }];
+  d.formules[0].design = 'Marbré';
+  d.formules[0].notes = 'Bien mélanger';
+  const app = chargerApp(d);
+
+  // Mode simple : pesée complète, couches, par pot, coût replié, rappel et texte-fiche.
+  app.lire('afficherResultat()');
+  const htmlSimple = app.elements.resultat.innerHTML;
+  assert.match(htmlSimple, /<table class="result pesee">/);
+  assert.match(htmlSimple, /<tr class="fort"><td>Soja<\/td>/);
+  assert.match(htmlSimple, /Rouge carmin<span class="pct">0,2 % du poids total<\/span>/);
+  assert.match(htmlSimple, /<tr class="total"><td>Total<\/td>/);
+  assert.match(htmlSimple, /<details class="repli"><summary>/);
+  assert.match(app.elements['notes-recette'].innerHTML, /class="card rappel note-fois"/);
+  assert.match(app.elements['notes-recette'].innerHTML, /class="card texte-fiche"/);
+
+  // Repli en mode simple quand etat.ui.autres ne contient aucun lot valide.
+  app.lire("etat.ui.autres = [{ formule: 'r2', lignes: [{ contenant: 'c1', poids: '', n: 0 }] }]; afficherResultat()");
+  assert.equal(app.elements.resultat.innerHTML, htmlSimple);
+
+  // Mode fournée : récap, cire cumulée, table par lot, coût replié et rappels par lot.
+  app.lire("etat.ui.autres = [{ formule: 'r2', lignes: [{ contenant: 'c1', poids: '', n: 4 }] }]; afficherResultat()");
+  const htmlFournee = app.elements.resultat.innerHTML;
+  assert.match(htmlFournee, /recap-fournee/);
+  assert.match(htmlFournee, /à fondre en une fois/);
+  assert.match(htmlFournee, /sa part/);
+  assert.match(htmlFournee, /<details class="repli"><summary>/);
+  assert.match(app.elements['notes-recette'].innerHTML, /class="card rappel note-fois".*lA.*Plus de rouge/);
+});
+
+test('étapes : températures fusionnées, parfums, colorants et étapes perso (simple et fournée)', () => {
+  const d = donneesV219();
+  d.formules[0].colorants = [{ nom: 'Carmin', pct: 0.2 }];
+  d.formules[0].design = 'Effet marbré';
+  d.formules[0].etapes = 'Tapoter le pot\nNettoyer le bord';
+  d.formules[0].temperatures = { fonte: '74', coulage: '' };
+  d.formules[1].colorants = [{ nom: 'Rose', pct: 0.1 }];
+  d.formules[1].etapes = 'Centrer la mèche';
+  d.formules[1].temperatures = { fonte: '68' };
+  const app = chargerApp(d);
+
+  // Mode simple : fusion de température (fonte=74, coulage=défaut 55-60), couches, colorant avec %, détail par taille, étapes perso.
+  const simple = app.lire("etapesFabrication(formuleParId('r1'), lignesValides(etat.ui.lignes))");
+  assert.equal(simple.nb, 10);
+  assert.ok(simple.etapes.some(e => e.titre.includes('74')));
+  assert.ok(simple.etapes.some(e => e.titre.includes('55-60')));
+  const couleurSimple = simple.etapes.find(e => e.detail && e.detail.includes('Carmin'));
+  assert.match(couleurSimple.detail, /0,2 %/);
+  assert.match(couleurSimple.detail, /Effet marbré/);
+  const parfumSimple = simple.etapes.find(e => e.detail && e.detail.includes('Framboise'));
+  assert.match(parfumSimple.detail, /par-taille/);
+  assert.ok(simple.etapes.some(e => e.titre === 'Tapoter le pot'));
+  assert.ok(simple.etapes.some(e => e.titre === 'Nettoyer le bord'));
+
+  // Mode fournée avec cire partagée : températures groupées par lot, partage de cire, colorants et étapes perso par lot.
+  const lots = "lotsDe({ formule: 'r1', lignes: [{ contenant: 'c1', n: 2 }], autres: [{ formule: 'r2', lignes: [{ contenant: 'c1', n: 3 }] }] })";
+  const fournee = app.lire(`etapesFournee(${lots})`);
+  assert.ok(fournee.some(e => e.titre.includes('74') && e.titre.includes('(A)') && e.titre.includes('68') && e.titre.includes('(B)')));
+  assert.ok(fournee.some(e => e.detail && e.detail.includes('en une fois, pour A + B')));
+  assert.ok(fournee.some(e => e.titre.includes('Partager')));
+  assert.ok(fournee.some(e => e.lot && e.lot.lettre === 'A' && e.titre === 'Tapoter le pot'));
+  assert.ok(fournee.some(e => e.lot && e.lot.lettre === 'B' && e.titre === 'Centrer la mèche'));
+
+  // Mode fournée avec deux cires différentes : pas de partage, message une casserole par cire.
+  app.lire("formuleParId('r2').cire = 'Colza'");
+  const deuxCires = app.lire(`etapesFournee(${lots})`);
+  assert.ok(!deuxCires.some(e => e.titre.includes('Partager')));
+  assert.ok(deuxCires.some(e => e.detail && e.detail.includes('casserole')));
+});
+
+test('fabrication guidée : progression, étape courante et contrôles en mode simple et fournée', () => {
+  const d = donneesV219();
+  d.ui.fabrication = { formule: 'r1', lignes: [{ contenant: 'c1', poids: '', n: 2 }], autres: [], coches: [true, false], notes: 'Ras', notesLots: {} };
+  const app = chargerApp(d);
+
+  // Mode simple
+  app.lire('vueFabrication()');
+  const nbSimple = app.lire('etat.ui.fabrication.nbEtapes');
+  assert.ok(nbSimple > 0);
+  const htmlSimple = app.elements.app.innerHTML;
+  assert.match(htmlSimple, /class="progres"/);
+  assert.match(htmlSimple, /class="duo fab"/);
+  assert.match(htmlSimple, /id="notes-fournee"[^>]*>Ras</);
+  assert.match(htmlSimple, /data-etape="0" checked/);
+  assert.match(htmlSimple, /class="etape card\s+courante"[\s\S]*?data-etape="1"/);
+  assert.match(htmlSimple, /data-action="terminer-fabrication"/);
+  assert.match(htmlSimple, /data-action="abandonner-fabrication"/);
+
+  // Mode fournée (dès que fab.autres est non vide)
+  app.lire("etat.ui.fabrication = { formule: 'r1', lignes: [{ contenant: 'c1', poids: '', n: 2 }], autres: [{ formule: 'r2', lignes: [{ contenant: 'c1', poids: '', n: 3 }] }], coches: [true], notes: '', notesLots: { 0: 'Note A', 1: 'Note B' } }; vueFabrication()");
+  const nbFournee = app.lire('etat.ui.fabrication.nbEtapes');
+  assert.ok(nbFournee > nbSimple);
+  const htmlFournee = app.elements.app.innerHTML;
+  assert.match(htmlFournee, /class="progres"/);
+  assert.match(htmlFournee, /class="duo fab"/);
+  assert.match(htmlFournee, /class="phase"/);
+  assert.match(htmlFournee, /du-lot lA/);
+  assert.match(htmlFournee, /du-lot lB/);
+  assert.match(htmlFournee, /data-note-lot="0"[^>]*>Note A</);
+  assert.match(htmlFournee, /data-note-lot="1"[^>]*>Note B</);
+  assert.match(htmlFournee, /class="etape card\s+courante"[\s\S]*?data-etape="1"/);
+});
