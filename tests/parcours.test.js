@@ -7,8 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const { donneesV219, RACINE } = require('./outils');
 
+const enCI = Boolean(process.env.CI && process.env.CI !== '0' && process.env.CI !== 'false');
 let playwright = null;
-try { playwright = require('playwright'); } catch (e) { /* pas installé */ }
+try {
+  playwright = require('playwright');
+} catch (e) {
+  if (enCI) throw new Error('Playwright est requis en CI (CI est défini) mais introuvable.', { cause: e });
+}
 const options = { skip: !playwright && 'Playwright non installé' };
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
