@@ -70,7 +70,7 @@ test('parcours complet : calculer, fabriquer, terminer, vendre, voir le Rapport 
   // Prix vide : refusé, rien n'est enregistré.
   await page.click('[data-v="valider"]');
   assert.equal((await etat(page)).produits[0].ventes.length, 1);
-  assert.match(await page.textContent('#toast'), /prix/);
+  assert.match(await page.textContent('dialog.visionneuse [role="alert"]'), /prix/);
   await page.fill('#v-prix', '24');
   await page.click('[data-v="plus"]');
   await page.click('[data-v="valider"]');
