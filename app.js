@@ -1151,27 +1151,87 @@ function vueFiche(id) {
   });
 }
 
+// Ouvre une fenêtre modale native (<dialog>) et gère le focus ainsi que la fermeture.
+function ouvrirDialogue({ html, label, labelledBy, focusInitial, focusRepli }) {
+  const declencheur = document.activeElement;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'visionneuse';
+  if (label) dlg.setAttribute('aria-label', label);
+  if (labelledBy) dlg.setAttribute('aria-labelledby', labelledBy);
+  dlg.innerHTML = html;
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  const cible = typeof focusInitial === 'function' ? focusInitial(dlg) : focusInitial ? dlg.querySelector(focusInitial) : null;
+  cible?.focus();
+  dlg.addEventListener('click', ev => {
+    if (ev.target === dlg) dlg.close();
+  });
+  dlg.addEventListener('keydown', ev => {
+    if (ev.key !== 'Tab') return;
+    const focusables = [...dlg.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+    if (!focusables.length) return;
+    const premier = focusables[0], dernier = focusables[focusables.length - 1];
+    if (ev.shiftKey && (document.activeElement === premier || document.activeElement === dlg)) {
+      ev.preventDefault();
+      dernier.focus();
+    } else if (!ev.shiftKey && document.activeElement === dernier) {
+      ev.preventDefault();
+      premier.focus();
+    }
+  });
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    if (dlg._sansRetourFocus) return;
+    if (declencheur && declencheur.isConnected && !declencheur.disabled) {
+      declencheur.focus();
+    } else if (focusRepli) {
+      const repli = typeof focusRepli === 'function' ? focusRepli() : document.querySelector(focusRepli);
+      repli?.focus();
+    }
+  });
+  return dlg;
+}
+
+function fermerDialogues() {
+  document.querySelectorAll('dialog.visionneuse').forEach(d => {
+    d._sansRetourFocus = true;
+    if (d.open) d.close(); else d.remove();
+  });
+}
+
 function voirPhoto(objet, photoId, rafraichir) {
-  const fond = document.createElement('div');
-  fond.className = 'visionneuse';
-  fond.innerHTML = `<img data-photo="${photoId}" alt="">
-    <div class="actions">
-      <button class="danger" data-v="supprimer">${t('supprimer')}</button>
-      <button class="primary" data-v="fermer">${t('fermer')}</button>
-    </div>`;
-  document.body.appendChild(fond);
-  lirePhoto(photoId).then(src => { fond.querySelector('img').src = src || ''; });
-  fond.addEventListener('click', async ev => {
-    const choix = ev.target.dataset.v;
+  const idx = (objet.photos || []).indexOf(photoId);
+  const dlg = ouvrirDialogue({
+    label: t('photos'),
+    html: `<div class="visionneuse-contenu">
+      <img data-photo="${photoId}" alt="">
+      <div class="actions">
+        <button type="button" class="danger" data-v="supprimer">${t('supprimer')}</button>
+        <button type="button" class="primary" data-v="fermer">${t('fermer')}</button>
+      </div>
+    </div>`,
+    focusInitial: '[data-v="fermer"]',
+    focusRepli: () => {
+      const vignettes = [...document.querySelectorAll('.vignette[data-action="voir-photo"]')];
+      return vignettes.length ? vignettes[Math.max(0, Math.min(idx, vignettes.length - 1))]
+        : document.querySelector('[data-action="ajouter-photos"]');
+    },
+  });
+  lirePhoto(photoId).then(src => {
+    const img = dlg.querySelector('img');
+    if (img) img.src = src || '';
+  });
+  dlg.addEventListener('click', async ev => {
+    const choix = ev.target.closest('[data-v]')?.dataset.v;
     if (choix === 'supprimer') {
       if (!confirm(t('supprimerPhoto'))) return;
       objet.photos = objet.photos.filter(p => p !== photoId);
       enregistrer();
       await effacerPhotos([photoId]);
-      fond.remove();
       rafraichir();
-    } else if (choix === 'fermer' || ev.target === fond) {
-      fond.remove();
+      dlg.close();
+    } else if (choix === 'fermer') {
+      dlg.close();
     }
   });
 }
@@ -1721,53 +1781,72 @@ const optionsModes = choisi => Object.entries(t('modes')).map(([k, v]) => `<opti
 
 // Le livre des recettes demande le moyen de paiement de chaque vente.
 function fenetreVente(p) {
-  const fond = document.createElement('div');
-  fond.className = 'visionneuse';
   const prix = p.prixVente === '' ? '' : String(p.prixVente).replace('.', locale() === 'fr-FR' ? ',' : '.');
-  fond.innerHTML = `<div class="card fenetre">
-    <h3 style="margin-top:0">${t('venteTitre', esc(p.nom))}</h3>
-    <label for="v-n">${t('quantiteVendue')} <span class="muted" style="font-weight:500">· ${t('enStockN', p.quantite)}</span></label>
-    <div class="stepper">
-      <button data-v="moins" aria-label="−1">−</button>
-      <input id="v-n" inputmode="numeric" value="1">
-      <button data-v="plus" aria-label="+1">+</button>
-    </div>
-    <div class="grid2">
-      <div><label for="v-prix">${t('prixUnBougie')}</label><input id="v-prix" inputmode="decimal" value="${esc(prix)}"></div>
-      <div><label for="v-mode">${t('paiement')}</label><select id="v-mode">${optionsModes(etat.reglages.dernierMode || 'especes')}</select></div>
-    </div>
-    <p class="total-vente" id="v-total"></p>
-    <div class="actions">
-      <button class="primary" data-v="valider">${t('valider')}</button>
-      <button data-v="annuler">${t('annuler')}</button>
-    </div></div>`;
-  document.body.appendChild(fond);
-  fond.querySelector('#v-prix').focus();
+  const dlg = ouvrirDialogue({
+    labelledBy: 'v-titre',
+    html: `<div class="card fenetre">
+      <h3 id="v-titre" style="margin-top:0">${t('venteTitre', esc(p.nom))}</h3>
+      <label for="v-n">${t('quantiteVendue')} <span class="muted" style="font-weight:500">· ${t('enStockN', p.quantite)}</span></label>
+      <div class="stepper">
+        <button type="button" data-v="moins" aria-label="−1">−</button>
+        <input id="v-n" inputmode="numeric" value="1">
+        <button type="button" data-v="plus" aria-label="+1">+</button>
+      </div>
+      <div class="grid2">
+        <div><label for="v-prix">${t('prixUnBougie')}</label><input id="v-prix" inputmode="decimal" value="${esc(prix)}"></div>
+        <div><label for="v-mode">${t('paiement')}</label><select id="v-mode">${optionsModes(etat.reglages.dernierMode || 'especes')}</select></div>
+      </div>
+      <p class="total-vente" id="v-total"></p>
+      <p class="warn erreur-dialogue" id="v-erreur" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="primary" data-v="valider">${t('valider')}</button>
+        <button type="button" data-v="annuler">${t('annuler')}</button>
+      </div></div>`,
+    focusInitial: '#v-prix',
+    focusRepli: () => document.querySelector(`[data-action="vendre"][data-id="${p.id}"]:not([disabled])`)
+      || document.querySelector(`a[href="#/bougie/${p.id}"]`)
+      || document.querySelector('#app a, #app button:not([disabled]), #app input'),
+  });
   // Jamais plus que ce qui est en stock, jamais moins d'une.
-  const champN = fond.querySelector('#v-n');
+  const champN = dlg.querySelector('#v-n');
+  const champPrix = dlg.querySelector('#v-prix');
+  const erreur = dlg.querySelector('#v-erreur');
   const lireN = () => Math.min(Math.max(1, Math.round(nombre(champN.value)) || 1), Math.max(1, p.quantite));
-  const majTotal = () => { fond.querySelector('#v-total').textContent = t('totalVente', lireN(), euros(lireN() * nombre(fond.querySelector('#v-prix').value))); };
-  fond.addEventListener('input', majTotal);
+  const majTotal = () => {
+    dlg.querySelector('#v-total').textContent = t('totalVente', lireN(), euros(lireN() * nombre(champPrix.value)));
+    if (champPrix.value.trim() && erreur.textContent) {
+      erreur.textContent = '';
+      champPrix.removeAttribute('aria-invalid');
+      champPrix.removeAttribute('aria-describedby');
+    }
+  };
+  dlg.addEventListener('input', majTotal);
   champN.addEventListener('change', () => { champN.value = lireN(); majTotal(); });
   majTotal();
-  fond.addEventListener('click', ev => {
+  dlg.addEventListener('click', ev => {
     const choix = ev.target.closest('[data-v]')?.dataset.v;
-    if (choix === 'annuler' || ev.target === fond) { fond.remove(); return; }
+    if (choix === 'annuler') { dlg.close(); return; }
     if (choix === 'plus' || choix === 'moins') { champN.value = lireN() + (choix === 'plus' ? 1 : -1); champN.value = lireN(); majTotal(); return; }
     if (choix !== 'valider') return;
     const n = lireN();
-    if (!fond.querySelector('#v-prix').value.trim()) { toast(t('prixVide')); fond.querySelector('#v-prix').focus(); return; }
-    const montant = nombre(fond.querySelector('#v-prix').value);
-    const mode = fond.querySelector('#v-mode').value;
+    if (!champPrix.value.trim()) {
+      erreur.textContent = t('prixVide');
+      champPrix.setAttribute('aria-invalid', 'true');
+      champPrix.setAttribute('aria-describedby', 'v-erreur');
+      champPrix.focus();
+      return;
+    }
+    const montant = nombre(champPrix.value);
+    const mode = dlg.querySelector('#v-mode').value;
     // Le prix enregistré est le total de la vente ; le prix par bougie sert de proposition la prochaine fois.
     p.ventes.push({ date: aujourdhui(), n, prix: montant * n, mode });
     p.quantite = Math.max(0, p.quantite - n);
     if (p.prixVente === '' && montant) p.prixVente = montant;
     etat.reglages.dernierMode = mode;
     enregistrer();
-    fond.remove();
-    toast(p.quantite ? t('venteNotee') : `${t('venteNotee')} · ${t('plusEnStock')}`);
     route();
+    dlg.close();
+    toast(p.quantite ? t('venteNotee') : `${t('venteNotee')} · ${t('plusEnStock')}`);
   });
 }
 
@@ -2403,6 +2482,7 @@ function toast(msg) {
 }
 
 window.addEventListener('hashchange', ev => {
+  fermerDialogues();
   // Quitter un formulaire abandonne le brouillon, après confirmation s'il a été modifié.
   if (!/^#\/(formule\/[^/]+\/modifier|contenant\/|stock\/)/.test(location.hash)) {
     if (brouillonModifie() && !confirm(t('quitterSansEnregistrer'))) {
