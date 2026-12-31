@@ -135,3 +135,63 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('export CSV : neutralise les préfixes de formules tout en gardant les textes normaux et les montants négatifs', async () => {
+  let fichierExport = null;
+  const indexedDB = {
+    open: () => {
+      const req = {
+        result: {
+          transaction: () => {
+            const tx = { objectStore: () => ({ clear() {}, put() {} }) };
+            queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+        },
+      };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+  };
+  const app = chargerApp(donneesV219(), {
+    File,
+    indexedDB,
+    navigator: {
+      language: 'fr-CH',
+      canShare: () => true,
+      share: async ({ files }) => { fichierExport = files[0]; },
+    },
+  });
+  const backup = donneesV219();
+  backup.stock = [];
+  backup.produits = [];
+  backup.mouvements = [
+    { id: 'm-eq', date: '2026-12-09', sens: 'sortie', libelle: '=SUM(1,1)', montant: 10, mode: 'especes' },
+    { id: 'm-plus', date: '2026-12-08', sens: 'sortie', libelle: '+1+1', montant: 12, mode: 'especes' },
+    { id: 'm-minus', date: '2026-12-07', sens: 'sortie', libelle: '-1+1', montant: 13, mode: 'especes' },
+    { id: 'm-at', date: '2026-12-06', sens: 'sortie', libelle: '@SUM(1,1)', montant: 15, mode: 'especes' },
+    { id: 'm-tab', date: '2026-12-05', sens: 'sortie', libelle: '\t=CMD', montant: 16, mode: 'especes' },
+    { id: 'm-cr', date: '2026-12-04', sens: 'sortie', libelle: '\r+CMD', montant: 17, mode: 'especes' },
+    { id: 'm-ws', date: '2026-12-03', sens: 'sortie', libelle: '  =HYPERLINK("http://x")', montant: 18, mode: 'especes' },
+    { id: 'm-date', date: '=2026-12-02;injected', sens: 'entree', libelle: 'Stand', montant: 25, mode: 'carte' },
+    { id: 'm-null', date: '2026-12-01', sens: 'sortie', libelle: null, montant: 5, mode: 'inconnu' },
+  ];
+  app.importer({ target: { files: [{ texte: JSON.stringify(backup) }], value: 'backup.json' } });
+  await new Promise(r => setTimeout(r, 0));
+  app.toucher('exporter-csv');
+  assert.ok(fichierExport, 'un fichier CSV doit être généré');
+  const csv = (await fichierExport.text()).replace(/^\uFEFF/, '');
+  assert.ok(!csv.includes('"=SUM(1,1)"'));
+  assert.ok(!csv.includes('"+1+1"'));
+  assert.ok(!csv.includes('"-1+1"'));
+  assert.ok(!csv.includes('"@SUM(1,1)"'));
+  assert.ok(csv.includes('"\'=SUM(1,1)";"Espèces";-10.00;""'));
+  assert.ok(csv.includes('"\'+1+1";"Espèces";-12.00;""'));
+  assert.ok(csv.includes('"\'-1+1";"Espèces";-13.00;""'));
+  assert.ok(csv.includes('"\'@SUM(1,1)";"Espèces";-15.00;""'));
+  assert.ok(csv.includes('"\'\t=CMD";"Espèces";-16.00;""'));
+  assert.ok(csv.includes('"\'\r+CMD";"Espèces";-17.00;""'));
+  assert.ok(csv.includes('"\'  =HYPERLINK(""http://x"")";"Espèces";-18.00;""'));
+  assert.ok(csv.includes('"\'=2026-12-02;injected";"Stand";"Carte";25.00;""'));
+  assert.ok(csv.includes('"2026-12-01";"";"";-5.00;""'));
+});
