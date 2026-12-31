@@ -123,3 +123,33 @@ test('cases de fabrication et pastilles « À racheter » d’au moins 44 px', o
   for (const b of await page.locator('.puce').all()) assert.ok((await b.boundingBox()).height >= 44);
   await page.context().close();
 });
+
+test('sécurité : la Content-Security-Policy bloque les scripts inline sans casser l’app', options, async () => {
+  const page = await ouvrir(donneesV219());
+  const violations = [];
+  await page.exposeFunction('__enregistrerViolationCsp', directive => violations.push(directive));
+  await page.evaluate(() => {
+    document.addEventListener('securitypolicyviolation', ev => window.__enregistrerViolationCsp(ev.effectiveDirective));
+  });
+
+  const aMeta = await page.evaluate(() => Boolean(document.querySelector('meta[http-equiv="Content-Security-Policy" i]')));
+  assert.equal(aMeta, true);
+
+  for (const onglet of ['#/calcul', '#/formules', '#/bougies', '#/stock', '#/rapport', '#/contenants', '#/reglages']) {
+    await page.goto(adresse + onglet);
+    await page.waitForTimeout(50);
+  }
+  assert.deepEqual(violations, []);
+  assert.deepEqual(page.erreurs, []);
+
+  const marqueur = await page.evaluate(() => {
+    const s = document.createElement('script');
+    s.textContent = 'window.__csp_inert_marker = "unblocked";';
+    document.head.appendChild(s);
+    return window.__csp_inert_marker;
+  });
+  await page.waitForTimeout(50);
+  assert.equal(marqueur, undefined);
+  assert.ok(violations.length > 0, 'une violation CSP doit être émise pour un script inline');
+  await page.context().close();
+});
