@@ -1,6 +1,6 @@
 // Garde l'app disponible hors ligne. Réseau d'abord pour recevoir les mises à jour,
 // copie locale si l'iPad n'a pas internet.
-const CACHE = 'bougies-v23';
+const CACHE = 'bougies-v24';
 const FICHIERS = [
   './', 'index.html', 'style.css', 'app.js', 'versions.js', 'facture.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -21,6 +21,8 @@ self.addEventListener('activate', ev => {
 
 self.addEventListener('fetch', ev => {
   if (ev.request.method !== 'GET') return;
+  const url = new URL(ev.request.url);
+  if (url.origin !== self.location.origin) return;
   // no-cache : on redemande toujours au serveur, sinon le navigateur ressert
   // une ancienne version gardée jusqu'à 10 minutes par GitHub Pages.
   ev.respondWith(
@@ -28,8 +30,10 @@ self.addEventListener('fetch', ev => {
       .then(rep => {
         // Une page d'erreur (404, 503…) ne remplace jamais la bonne copie gardée pour le hors-ligne.
         if (!rep.ok) return caches.match(ev.request, { ignoreSearch: true }).then(c => c || rep);
-        const copie = rep.clone();
-        caches.open(CACHE).then(c => c.put(ev.request, copie));
+        if (rep.ok && rep.type === 'basic') {
+          const copie = rep.clone();
+          caches.open(CACHE).then(c => c.put(ev.request, copie));
+        }
         return rep;
       })
       .catch(() => caches.match(ev.request, { ignoreSearch: true }))
