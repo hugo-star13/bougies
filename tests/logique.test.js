@@ -135,3 +135,150 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('sécurité : les températures avec balises HTML sont échappées dans les étapes de fabrication et de fournée', () => {
+  const d = donneesV219();
+  d.reglages.temperatures = {
+    pot: '35<b data-xss-temp="pot">C</b>',
+    fonte: '70<b data-xss-temp="fonte">C</b>',
+    couleur: '65<b data-xss-temp="couleur">C</b>',
+    parfum: '60<b data-xss-temp="parfum">C</b>',
+    coulage: '55<b data-xss-temp="coulage">C</b>',
+  };
+  const app = chargerApp(d);
+
+  const fab = app.lire("etapesFabrication(formuleParId('r1'), [{ contenant: 'c1', p: 150, n: 2 }])");
+  const titresFab = fab.etapes.map(e => e.titre).join('\n');
+  assert.doesNotMatch(titresFab, /<b data-xss-temp=/);
+  assert.match(titresFab, /&lt;b data-xss-temp=&quot;pot&quot;&gt;C&lt;\/b&gt;/);
+  assert.match(titresFab, /&lt;b data-xss-temp=&quot;fonte&quot;&gt;C&lt;\/b&gt;/);
+  assert.match(titresFab, /&lt;b data-xss-temp=&quot;couleur&quot;&gt;C&lt;\/b&gt;/);
+  assert.match(titresFab, /&lt;b data-xss-temp=&quot;parfum&quot;&gt;C&lt;\/b&gt;/);
+  assert.match(titresFab, /&lt;b data-xss-temp=&quot;coulage&quot;&gt;C&lt;\/b&gt;/);
+
+  const fournee = app.lire("etapesFournee(lotsDe({ formule: 'r1', lignes: [{ contenant: 'c1', n: 2 }], autres: [{ formule: 'r2', lignes: [{ contenant: 'c1', n: 2 }] }] }))");
+  const titresFournee = fournee.map(e => e.titre).join('\n');
+  assert.doesNotMatch(titresFournee, /<b data-xss-temp=/);
+  assert.match(titresFournee, /&lt;b data-xss-temp=&quot;pot&quot;&gt;C&lt;\/b&gt;/);
+  assert.match(titresFournee, /&lt;b data-xss-temp=&quot;coulage&quot;&gt;C&lt;\/b&gt;/);
+});
+
+test('sécurité : devise et langue sont restreintes à leur liste blanche dans depuisDonnees() et t()', () => {
+  const d = donneesV219();
+  d.reglages.devise = 'CHF<b data-xss-devise="1"></b>';
+  d.reglages.langue = 'xx<img src=x>';
+  const app = chargerApp(d);
+  assert.equal(app.lire('etat.reglages.devise'), 'CHF');
+  assert.equal(app.lire('etat.reglages.langue'), 'fr');
+  assert.doesNotMatch(app.lire("t('prixVente')"), /<b data-xss-devise=/);
+
+  // Même si etat.reglages est modifié directement en mémoire, t() reste sûr.
+  app.lire("etat.reglages.devise = 'EUR<b data-xss-devise=\"2\"></b>'; etat.reglages.langue = 'bad';");
+  assert.equal(app.lire("t('prixVente')"), 'Prix de vente (CHF)');
+});
+
+test('sécurité : les identifiants d’entités, photos et années sont échappés dans le HTML rendu', () => {
+  const app = chargerApp(donneesV219());
+  // Injecte des marqueurs HTML directement dans etat pour tester les vues (défense en profondeur).
+  app.lire(`(() => {
+    etat.formules[0].id = 'f1" data-xss-id="1';
+    etat.formules[0].photos = ['ph1" data-xss-ph="1'];
+    etat.contenants[0].id = 'c1" data-xss-cid="1';
+    etat.contenants[0].photos = ['ph2" data-xss-cph="1'];
+    etat.stock[0].id = 's1" data-xss-sid="1';
+    etat.stock[1].id = 's2" data-xss-alert="1';
+    etat.produits[0].id = 'p1" data-xss-pid="1';
+    etat.mouvements[0].id = 'm1" data-xss-mid="1';
+    etat.mouvements[0].date = '2026<b data-xss-yr="1">-01-01';
+    etat.ui.formule = etat.formules[0].id;
+    etat.ui.lignes = [{ contenant: etat.contenants[0].id, poids: '', n: 2 }];
+  })()`);
+
+  app.lire('vueCalcul()');
+  let html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-id="1/);
+  assert.doesNotMatch(html, /" data-xss-cid="1/);
+  assert.match(html, /f1&quot; data-xss-id=&quot;1/);
+  assert.match(html, /c1&quot; data-xss-cid=&quot;1/);
+
+  app.lire('vueFormules()');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-id="1/);
+  assert.doesNotMatch(html, /" data-xss-ph="1/);
+
+  app.lire('vueFiche(etat.formules[0].id)');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-id="1/);
+  assert.doesNotMatch(html, /" data-xss-ph="1/);
+
+  app.lire('vueContenants()');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-cid="1/);
+  assert.doesNotMatch(html, /" data-xss-cph="1/);
+
+  app.lire('vueBougies()');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-pid="1/);
+
+  app.lire('vueBougie(etat.produits[0].id)');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-pid="1/);
+
+  app.lire('vueStock()');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-sid="1/);
+  assert.doesNotMatch(html, /" data-xss-alert="1/);
+
+  app.lire('vueRapport()');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-mid="1/);
+  assert.doesNotMatch(html, /<b data-xss-yr="1"/);
+
+  app.lire('preparerVerification({ fournisseur: "Test", date: "2026-12-01", devise: "CHF", total: 10, frais: 0, lignes: [{ description: "Soja", type: "cire", nom: "Soja", quantite: 100, prix: 10 }] }, [], []); vueFacture();');
+  html = app.elements.app.innerHTML;
+  assert.doesNotMatch(html, /" data-xss-sid="1/);
+});
+
+test('sécurité : depuisDonnees() nettoie les clés inattendues, identifiants invalides et photos', () => {
+  const app = chargerApp(null);
+  const brut = donneesV219();
+  brut.cleInconnue = 'malveillant';
+  brut.formules[0].id = 'f1" data-xss-id="1';
+  brut.formules[0].extra = 'interdit';
+  brut.formules[0].photos = ['ok_1', 'bad" id="1', 123];
+  brut.contenants[0].id = 'c1" data-xss-cid="1';
+  brut.stock[3].contenant = 'c1" data-xss-cid="1';
+  brut.stock[0].id = 42;
+  brut.reglages.cleSecrete = 'non';
+
+  app.brut = brut;
+  const e = app.lire('depuisDonnees(brut)');
+  assert.equal('cleInconnue' in e, false);
+  assert.equal('extra' in e.formules[0], false);
+  assert.equal('cleSecrete' in e.reglages, false);
+  assert.match(e.formules[0].id, /^[a-zA-Z0-9_-]+$/);
+  assert.match(e.contenants[0].id, /^[a-zA-Z0-9_-]+$/);
+  assert.match(e.stock[0].id, /^[a-zA-Z0-9_-]+$/);
+  assert.deepEqual([...e.formules[0].photos], ['ok_1']);
+  // Les références vers un contenant remappé restent cohérentes.
+  assert.equal(e.stock.find(a => a.type === 'pot').contenant, e.contenants[0].id);
+});
+
+test('sécurité : importer() ignore les photos non-image ou aux identifiants invalides', async () => {
+  const ecrites = [];
+  const app = chargerApp(donneesV219());
+  app.ecrites = ecrites;
+  app.lire('photos = async (_mode, action) => { action({ clear() {}, put(data, id) { ecrites.push([id, data]); } }); }');
+  const sauvegarde = donneesV219();
+  sauvegarde.photos = {
+    photoOk1: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    photoSvg: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    photoHtml: 'data:text/html;base64,PGI+PC9iPg==',
+    'bad"id': 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+  };
+  const ev = { target: { files: [{ texte: JSON.stringify(sauvegarde) }], value: 'backup.json' } };
+  await app.importer(ev);
+  // Laisser la promesse async de lecteur.onload se terminer.
+  await new Promise(r => setTimeout(r, 10));
+  assert.deepEqual(ecrites.map(x => [...x]), [['photoOk1', 'data:image/jpeg;base64,/9j/4AAQSkZJRg==']]);
+});
