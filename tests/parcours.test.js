@@ -123,3 +123,45 @@ test('cases de fabrication et pastilles « À racheter » d’au moins 44 px', o
   for (const b of await page.locator('.puce').all()) assert.ok((await b.boundingBox()).height >= 44);
   await page.context().close();
 });
+
+test('CSP : bloque les scripts inline et les requêtes fetch vers une origine non autorisée', options, async () => {
+  const autreServeur = http.createServer((req, rep) => {
+    rep.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+    rep.end('ok');
+  });
+  await new Promise(ok => autreServeur.listen(0, '127.0.0.1', ok));
+  const autreOrigine = `http://127.0.0.1:${autreServeur.address().port}/probe`;
+
+  const page = await ouvrir(donneesV219());
+  try {
+    const resultat = await page.evaluate(async url => {
+      const violations = [];
+      document.addEventListener('securitypolicyviolation', ev => violations.push(ev.effectiveDirective));
+
+      const s = document.createElement('script');
+      s.textContent = "window.__csp_probe_marker = 'INERT_CSP_PROBE';";
+      document.body.appendChild(s);
+
+      let fetchBloque = false;
+      try {
+        await fetch(url);
+      } catch (e) {
+        fetchBloque = true;
+      }
+
+      // Laisse le temps aux événements securitypolicyviolation d'être distribués.
+      await new Promise(r => setTimeout(r, 50));
+      return { marker: window.__csp_probe_marker, fetchBloque, violations };
+    }, autreOrigine);
+
+    assert.equal(resultat.marker, undefined);
+    assert.equal(resultat.fetchBloque, true);
+    assert.ok(resultat.violations.length > 0, 'au moins une violation CSP attendue');
+    assert.ok(resultat.violations.some(d => d.startsWith('script-src')), `violation script-src manquante : ${resultat.violations}`);
+    assert.ok(resultat.violations.some(d => d === 'connect-src'), `violation connect-src manquante : ${resultat.violations}`);
+    assert.deepEqual(page.erreurs, []);
+  } finally {
+    await page.context().close();
+    autreServeur.close();
+  }
+});
