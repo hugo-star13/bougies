@@ -116,6 +116,190 @@ test('facture : lignes, quantités, TVA répartie et frais de port', () => {
   assert.equal(r.frais, 8.59);
 });
 
+function mockPdfEnvironnement({ avecBlob = true } = {}) {
+  const canevas = [];
+  const crees = [];
+  const revoques = [];
+  const app = chargerApp(donneesV219(), {
+    URL: {
+      createObjectURL: avecBlob ? (blob => {
+        const url = `blob:test/${crees.length + 1}`;
+        crees.push({ url, blob });
+        return url;
+      }) : undefined,
+      revokeObjectURL: url => revoques.push(url),
+    },
+  });
+  const creerOrig = app.document.createElement;
+  app.document.createElement = tag => {
+    if (tag !== 'canvas') return creerOrig(tag);
+    const c = {
+      width: 0,
+      height: 0,
+      dimensionsRendu: null,
+      getContext: () => ({ drawImage() { throw new Error('pas de second canvas'); } }),
+      ...(avecBlob ? {
+        toBlob: (cb, type, qualite) => {
+          c.dimensionsRendu = { width: c.width, height: c.height };
+          c.format = { type, qualite };
+          cb({ type, qualite, width: c.width, height: c.height });
+        },
+      } : {}),
+      toDataURL: (type, qualite) => {
+        c.dimensionsRendu = { width: c.width, height: c.height };
+        c.format = { type, qualite };
+        return `data:${type};base64,TEST`;
+      },
+    };
+    canevas.push(c);
+    return c;
+  };
+  return { app, canevas, crees, revoques };
+}
+
+function fauxDocumentPdf(pagesConfig) {
+  const appels = [];
+  let detruit = 0;
+  const pages = pagesConfig.map((cfg, idx) => {
+    const page = {
+      nettoyages: 0,
+      rendus: [],
+      getTextContent: async () => {
+        appels.push(`text:${idx + 1}`);
+        return { items: cfg.items || [] };
+      },
+      getViewport: ({ scale }) => ({
+        scale,
+        width: (cfg.width ?? 595.28) * scale,
+        height: (cfg.height ?? 841.89) * scale,
+      }),
+      render: ({ viewport }) => {
+        appels.push(`render:${idx + 1}`);
+        page.rendus.push(viewport);
+        return { promise: Promise.resolve() };
+      },
+      cleanup: () => { page.nettoyages++; },
+    };
+    return page;
+  });
+  const lib = {
+    getDocument: () => ({
+      promise: Promise.resolve({
+        numPages: pages.length,
+        getPage: async n => pages[n - 1],
+        destroy: async () => { detruit++; },
+      }),
+    }),
+  };
+  const fichier = { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+  return { lib, fichier, pages, appels, detruit: () => detruit };
+}
+
+test('facture PDF : texte extrait avant rendu 900 px sur un seul canvas, cleanup/destroy et URLs blob', async () => {
+  const { app, canevas, crees } = mockPdfEnvironnement();
+  // Page 1 : couverture image uniquement ; page 2 : texte facture ; page 3 : petit reçu (échelle plafonnée à 2).
+  const doc = fauxDocumentPdf([
+    { width: 595.28, height: 841.89, items: [] },
+    { width: 595.28, height: 841.89, items: [{ str: 'Cire de soja 5 kg  90.00', width: 100, transform: [1, 0, 0, 1, 10, 700] }] },
+    { width: 300, height: 400, items: [{ str: 'Total CHF 90.00', width: 80, transform: [1, 0, 0, 1, 10, 300] }] },
+  ]);
+  app._f = doc.fichier;
+  app._a = [];
+  app._lib = doc.lib;
+  const lignes = await app.lire('textePdf(_f, _a, _lib)');
+
+  assert.deepEqual([...lignes], ['Cire de soja 5 kg  90.00', 'Total CHF 90.00']);
+  // Tout le texte est extrait avant le premier rendu.
+  assert.deepEqual(doc.appels, ['text:1', 'text:2', 'text:3', 'render:1', 'render:2', 'render:3']);
+  // Un seul canvas alloué par page, remis à 0x0 après encodage.
+  assert.equal(canevas.length, 3);
+  assert.deepEqual(canevas[0].dimensionsRendu, { width: 636, height: 900 });
+  assert.deepEqual(canevas[1].dimensionsRendu, { width: 636, height: 900 });
+  assert.deepEqual(canevas[2].dimensionsRendu, { width: 600, height: 800 });
+  for (const c of canevas) {
+    assert.equal(c.width, 0);
+    assert.equal(c.height, 0);
+    assert.deepEqual(c.format, { type: 'image/jpeg', qualite: 0.8 });
+  }
+  // Nettoyage PDF.js garanti sur chaque page et sur le document.
+  for (const p of doc.pages) assert.equal(p.nettoyages, 2);
+  assert.equal(doc.detruit(), 1);
+  assert.deepEqual([...app._a], ['blob:test/1', 'blob:test/2', 'blob:test/3']);
+  assert.equal(crees.length, 3);
+});
+
+test('facture PDF scanné : aucun rendu ni canvas alloué, cleanup et destroy appelés', async () => {
+  const { app, canevas, crees } = mockPdfEnvironnement();
+  const doc = fauxDocumentPdf([
+    { items: [] },
+    { items: [{ str: '   ', width: 10, transform: [1, 0, 0, 1, 0, 0] }] },
+  ]);
+  app._f = doc.fichier;
+  app._a = [];
+  app._lib = doc.lib;
+  await assert.rejects(
+    () => app.lire('textePdf(_f, _a, _lib)'),
+    err => err.message === app.lire("t('erreurScan')"),
+  );
+  assert.deepEqual(doc.appels, ['text:1', 'text:2']);
+  assert.equal(canevas.length, 0);
+  assert.equal(crees.length, 0);
+  assert.equal(app._a.length, 0);
+  for (const p of doc.pages) {
+    assert.equal(p.rendus.length, 0);
+    assert.equal(p.nettoyages, 1);
+  }
+  assert.equal(doc.detruit(), 1);
+});
+
+test('facture PDF : repli sur toDataURL quand toBlob ou URL.createObjectURL est absent', async () => {
+  const { app, canevas } = mockPdfEnvironnement({ avecBlob: false });
+  const doc = fauxDocumentPdf([
+    { items: [{ str: 'Cire 1 kg  20.00', width: 80, transform: [1, 0, 0, 1, 10, 700] }] },
+  ]);
+  app._f = doc.fichier;
+  app._a = [];
+  app._lib = doc.lib;
+  await app.lire('textePdf(_f, _a, _lib)');
+  assert.equal(canevas.length, 1);
+  assert.deepEqual([...app._a], ['data:image/jpeg;base64,TEST']);
+  assert.equal(canevas[0].width, 0);
+  assert.equal(canevas[0].height, 0);
+});
+
+test('facture PDF : URL.revokeObjectURL libère les aperçus sur validation, réinitialisation, abandon et erreur', async () => {
+  const { app, revoques } = mockPdfEnvironnement();
+
+  // 1. Validation de la facture.
+  app.lire(`preparerVerification({ fournisseur: 'Test', date: '2026-11-28', devise: 'CHF', total: 20, frais: 0,
+    lignes: [{ description: 'Soja 1 kg', type: 'cire', nom: 'Soja', quantite: 1000, prix: 20 }] },
+    ['blob:test/v1', 'data:image/jpeg;base64,IGNORED'], ['Soja 1 kg  20.00'])`);
+  app.toucher('valider-facture');
+  assert.deepEqual(revoques, ['blob:test/v1']);
+
+  // 2. Bouton « Réessayer » (autre-facture).
+  app.lire(`facture = { etape: 'verif', apercus: ['blob:test/a1', 'blob:test/a2'], lignes: [] }`);
+  app.toucher('autre-facture');
+  assert.deepEqual(revoques, ['blob:test/v1', 'blob:test/a1', 'blob:test/a2']);
+
+  // 3. Bouton « Annuler » (abandonner-facture).
+  app.lire(`facture = { etape: 'verif', apercus: ['blob:test/b1'], lignes: [] }`);
+  app.toucher('abandonner-facture');
+  assert.deepEqual(revoques, ['blob:test/v1', 'blob:test/a1', 'blob:test/a2', 'blob:test/b1']);
+
+  // 4. Import multi-fichiers : le 1er réussit, le 2e est un scan -> les blobs du 1er sont révoqués.
+  const docOk = fauxDocumentPdf([{ items: [{ str: 'Cire 1 kg  20.00', width: 80, transform: [1, 0, 0, 1, 10, 700] }] }]);
+  const docScan = fauxDocumentPdf([{ items: [] }]);
+  let i = 0;
+  const libs = [docOk.lib, docScan.lib];
+  app.pdfjs = async () => ({ getDocument: arg => libs[i++].getDocument(arg) });
+  app.console = { ...console, error() {} };
+  app._fichiers = [docOk.fichier, docScan.fichier];
+  await app.lire('lireFacture(_fichiers)');
+  assert.equal(app.lire('facture.etape'), 'erreur');
+  assert.deepEqual(revoques, ['blob:test/v1', 'blob:test/a1', 'blob:test/a2', 'blob:test/b1', 'blob:test/1']);
+});
+
 test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', async () => {
   const ecouteurs = {};
   const misEnCache = [];

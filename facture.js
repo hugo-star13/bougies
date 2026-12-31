@@ -96,49 +96,79 @@ async function pdfjs() {
 
 class ErreurFacture extends Error {}
 
-function apercu(source) {
-  const echelle = Math.min(1, 900 / Math.max(source.width, source.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(source.width * echelle);
-  c.height = Math.round(source.height * echelle);
-  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8);
+async function canvasEnApercu(canvas) {
+  if (typeof canvas.toBlob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.8));
+    if (blob) return URL.createObjectURL(blob);
+  }
+  return canvas.toDataURL('image/jpeg', 0.8);
+}
+
+function libererApercus(liste = facture?.apercus) {
+  if (!liste?.length || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+  for (const src of liste) {
+    if (typeof src === 'string' && src.startsWith('blob:')) URL.revokeObjectURL(src);
+  }
 }
 
 // Texte d'un PDF : les morceaux de même hauteur forment une ligne, de gauche à droite.
 async function textePdf(fichier, apercus, lib) {
   const doc = await lib.getDocument({ data: new Uint8Array(await fichier.arrayBuffer()) }).promise;
-  const lignes = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n);
-    const vue = page.getViewport({ scale: 2 });
-    const canvas = document.createElement('canvas');
-    canvas.width = vue.width;
-    canvas.height = vue.height;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vue }).promise;
-    apercus.push(apercu(canvas));
-    const contenu = await page.getTextContent();
-    const morceaux = contenu.items.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], fin: i.transform[4] + i.width, str: i.str }));
-    if (!morceaux.length) continue;
-    morceaux.sort((a, b) => b.y - a.y || a.x - b.x);
-    let ligne = [];
-    const finir = () => {
-      if (!ligne.length) return;
-      ligne.sort((a, b) => a.x - b.x);
-      lignes.push(ligne.reduce((s, m, i) => s + (i && m.x - ligne[i - 1].fin > 2 ? '  ' : '') + m.str, ''));
-      ligne = [];
-    };
-    for (const m of morceaux) {
-      if (ligne.length && Math.abs(ligne[0].y - m.y) > 3) finir();
-      ligne.push(m);
+  try {
+    const lignes = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      try {
+        const contenu = await page.getTextContent();
+        const morceaux = contenu.items.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], fin: i.transform[4] + i.width, str: i.str }));
+        if (!morceaux.length) continue;
+        morceaux.sort((a, b) => b.y - a.y || a.x - b.x);
+        let ligne = [];
+        const finir = () => {
+          if (!ligne.length) return;
+          ligne.sort((a, b) => a.x - b.x);
+          lignes.push(ligne.reduce((s, m, i) => s + (i && m.x - ligne[i - 1].fin > 2 ? '  ' : '') + m.str, ''));
+          ligne = [];
+        };
+        for (const m of morceaux) {
+          if (ligne.length && Math.abs(ligne[0].y - m.y) > 3) finir();
+          ligne.push(m);
+        }
+        finir();
+      } finally {
+        page.cleanup?.();
+      }
     }
-    finir();
+    if (!lignes.length) throw new ErreurFacture(t('erreurScan'));
+
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      try {
+        const base = page.getViewport({ scale: 1 });
+        const echelle = Math.min(2, 900 / (Math.max(base.width, base.height) || 1));
+        const vue = page.getViewport({ scale: echelle });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(vue.width);
+        canvas.height = Math.round(vue.height);
+        try {
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport: vue }).promise;
+          apercus.push(await canvasEnApercu(canvas));
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      } finally {
+        page.cleanup?.();
+      }
+    }
+    return lignes;
+  } finally {
+    await doc.destroy?.();
   }
-  if (!lignes.length) throw new ErreurFacture(t('erreurScan'));
-  return lignes;
 }
 
 async function lireFacture(fichiers) {
+  libererApercus();
   facture = { etape: 'lecture', apercus: [] };
   vueFacture();
   try {
@@ -149,6 +179,7 @@ async function lireFacture(fichiers) {
     preparerVerification(analyserFacture(lignes), facture.apercus, lignes);
   } catch (e) {
     console.error(e);
+    libererApercus();
     facture = { etape: 'erreur', erreur: e instanceof ErreurFacture ? e.message : t('erreurLecture') };
   }
   if (location.hash.startsWith('#/facture')) vueFacture();
@@ -537,6 +568,7 @@ function validerFacture() {
     });
   }
   enregistrer();
+  libererApercus();
   facture = null;
   majBadge();
   toast(t('lignesAjoutees', cochees.length));
@@ -576,6 +608,7 @@ app.addEventListener('click', ev => {
       document.getElementById('fichier-facture').click();
       break;
     case 'autre-facture':
+      libererApercus();
       facture = null;
       vueFacture();
       break;
@@ -589,6 +622,7 @@ app.addEventListener('click', ev => {
       break;
     case 'abandonner-facture':
       if (!confirm(t('abandonnerFacture'))) return;
+      libererApercus();
       facture = null;
       aller('#/stock');
       break;
