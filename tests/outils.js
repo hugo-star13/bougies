@@ -16,7 +16,8 @@ function element() {
 }
 
 function chargerApp(donnees, autres = {}) {
-  const stockage = new Map(donnees ? [['bougies-donnees-v1', JSON.stringify(donnees)]] : []);
+  const brut = typeof donnees === 'string' ? donnees : (donnees ? JSON.stringify(donnees) : null);
+  const stockage = new Map(brut !== null ? [['bougies-donnees-v1', brut]] : []);
   const elements = {};
   const ctx = {
     console, structuredClone, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, Intl, Date, Promise,
