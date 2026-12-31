@@ -1,0 +1,150 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!!lib",
+      "!!fonts",
+      "!!icons",
+      "!!node_modules",
+      "!!recettes.chiffre.json",
+      "!!package-lock.json",
+      "!index.html"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUndeclaredVariables": "error"
+      },
+      "style": {
+        "noDescendingSpecificity": "off"
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always"
+    }
+  },
+  "css": {
+    "formatter": {
+      "enabled": true
+    },
+    "linter": {
+      "enabled": true
+    }
+  },
+  "json": {
+    "formatter": {
+      "enabled": true
+    },
+    "linter": {
+      "enabled": true
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["versions.js"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedVariables": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app.js"],
+      "javascript": {
+        "globals": ["VERSIONS", "vueFacture"]
+      },
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noRedundantUseStrict": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["facture.js"],
+      "javascript": {
+        "globals": [
+          "pdfjsLib",
+          "TEXTES",
+          "TYPES",
+          "UNITE",
+          "aller",
+          "app",
+          "articleNomme",
+          "articleParId",
+          "aujourdhui",
+          "creerArticle",
+          "enregistrer",
+          "esc",
+          "etat",
+          "euros",
+          "locale",
+          "majBadge",
+          "nombre",
+          "nouvelId",
+          "t",
+          "tauxDuJour",
+          "toast"
+        ]
+      },
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noRedundantUseStrict": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["sw.js"],
+      "javascript": {
+        "globals": ["self", "caches", "fetch", "URL", "Response", "Request", "Headers", "console"]
+      }
+    },
+    {
+      "includes": ["tests/**/*.js"],
+      "javascript": {
+        "globals": [
+          "require",
+          "module",
+          "exports",
+          "__dirname",
+          "__filename",
+          "process",
+          "Buffer",
+          "console",
+          "setTimeout",
+          "clearTimeout",
+          "URL",
+          "TextEncoder",
+          "TextDecoder",
+          "structuredClone",
+          "localStorage",
+          "sessionStorage"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "bougies",
+  "private": true,
+  "scripts": {
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "test": "node --test",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1"
+  },
+  "lint-staged": {
+    "*.{js,css,json,webmanifest}": "biome check --no-errors-on-unmatched"
+  }
+}

@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# OS metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+
+# Editor swap and backup files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
