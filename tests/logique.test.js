@@ -135,3 +135,170 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+function fauxIndexedDB(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  const db = {
+    createObjectStore() {},
+    transaction() {
+      const tx = { oncomplete: null, onerror: null };
+      tx.objectStore = () => ({
+        get: id => {
+          const req = { result: store.get(id) };
+          queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+          return req;
+        },
+        put: (val, id) => {
+          store.set(id, val);
+          const req = { result: id };
+          queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+          return req;
+        },
+        delete: id => {
+          store.delete(id);
+          const req = {};
+          queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+          return req;
+        },
+        clear: () => {
+          store.clear();
+          const req = {};
+          queueMicrotask(() => tx.oncomplete && tx.oncomplete());
+          return req;
+        },
+      });
+      return tx;
+    },
+  };
+  const indexedDB = {
+    open() {
+      const req = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
+      queueMicrotask(() => {
+        if (req.onupgradeneeded) req.onupgradeneeded();
+        if (req.onsuccess) req.onsuccess();
+      });
+      return req;
+    },
+  };
+  return { indexedDB, store };
+}
+
+test('restaurer : seules les photos raster base64 valides et leurs références sont acceptées', async () => {
+  const { indexedDB, store } = fauxIndexedDB({ ancienne: 'data:image/jpeg;base64,/9j/4AAQ' });
+  let finLecture;
+  class LecteurAsync {
+    readAsText(f) {
+      this.result = f.texte;
+      finLecture = Promise.resolve(this.onload());
+    }
+  }
+  const app = chargerApp(donneesV219(), { indexedDB, FileReader: LecteurAsync });
+  const jpegValide = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const pngValide = 'data:image/png;base64,iVBORw0KGgo=';
+  const webpValide = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  const tropLourde = 'data:image/jpeg;base64,' + 'A'.repeat(5 * 1024 * 1024);
+
+  const sauvegarde = donneesV219();
+  sauvegarde.formules[0].photos = ['p_jpeg', 'p_ext', 'p_svg', 'p_svg64', 'p_lourde', '../mauvais', 'p_absente'];
+  sauvegarde.contenants[0].photos = ['p_png', 'p_webp', 'p_ext'];
+  sauvegarde.photos = {
+    p_jpeg: jpegValide,
+    p_png: pngValide,
+    p_webp: webpValide,
+    p_ext: 'https://example.invalid/canary-beacon.png',
+    p_svg: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+    p_svg64: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    p_lourde: tropLourde,
+    '../mauvais': jpegValide,
+    'id espace': jpegValide,
+  };
+
+  app.importer({ target: { files: [{ texte: JSON.stringify(sauvegarde) }], value: 'sauvegarde.json' } });
+  await finLecture;
+
+  assert.deepEqual([...store.keys()].sort(), ['p_jpeg', 'p_png', 'p_webp']);
+  assert.equal(store.get('p_jpeg'), jpegValide);
+  assert.equal(store.get('p_png'), pngValide);
+  assert.equal(store.get('p_webp'), webpValide);
+  assert.deepEqual([...app.lire("formuleParId('r1').photos")], ['p_jpeg']);
+  assert.deepEqual([...app.lire("contenantParId('c1').photos")], ['p_png', 'p_webp']);
+});
+
+test('restaurer : limite le nombre de photos importées et tolère photos absent ou null', async () => {
+  const { indexedDB, store } = fauxIndexedDB();
+  let finLecture;
+  class LecteurAsync {
+    readAsText(f) {
+      this.result = f.texte;
+      finLecture = Promise.resolve(this.onload());
+    }
+  }
+  const app = chargerApp(donneesV219(), { indexedDB, FileReader: LecteurAsync });
+  const jpegValide = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+  // Dépassement du plafond (500)
+  const sauvegarde = donneesV219();
+  sauvegarde.photos = {};
+  for (let i = 0; i < 510; i++) sauvegarde.photos[`p_${i}`] = jpegValide;
+  app.importer({ target: { files: [{ texte: JSON.stringify(sauvegarde) }], value: 'beaucoup.json' } });
+  await finLecture;
+  assert.equal(store.size, 500);
+
+  // photos: null ne fait pas échouer la restauration
+  const sansPhotos = donneesV219();
+  sansPhotos.photos = null;
+  sansPhotos.contenants[0].photos = ['p_0'];
+  app.importer({ target: { files: [{ texte: JSON.stringify(sansPhotos) }], value: 'null.json' } });
+  await finLecture;
+  assert.equal(store.size, 0);
+  assert.deepEqual([...app.lire("contenantParId('c1').photos")], []);
+});
+
+test('affichage photo : afficherPhotos et voirPhoto ignorent les valeurs invalides en base', async () => {
+  const jpegValide = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const { indexedDB } = fauxIndexedDB({
+    p_ok: jpegValide,
+    p_ext: 'https://example.invalid/canary-beacon.png',
+    p_svg: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+  });
+
+  const imgsGalerie = [
+    { dataset: { photo: 'p_ok' }, src: 'initial' },
+    { dataset: { photo: 'p_ext' }, src: 'initial' },
+    { dataset: { photo: 'p_svg' }, src: 'initial' },
+    { dataset: { photo: '../bad' }, src: 'initial' },
+  ];
+  const imgsVisionneuse = [];
+
+  const app = chargerApp(donneesV219(), { indexedDB });
+  app.elements.app.querySelectorAll = sel => (sel === 'img[data-photo]' ? imgsGalerie : []);
+  app.document.createElement = () => {
+    const img = { src: 'initial' };
+    imgsVisionneuse.push(img);
+    return {
+      className: '',
+      innerHTML: '',
+      addEventListener() {},
+      remove() {},
+      querySelector: sel => (sel === 'img' ? img : null),
+    };
+  };
+
+  app.lire('afficherPhotos()');
+  app.lire("voirPhoto(formuleParId('r1'), 'p_ok', () => {})");
+  app.lire("voirPhoto(formuleParId('r1'), 'p_ext', () => {})");
+  app.lire("voirPhoto(formuleParId('r1'), 'p_svg', () => {})");
+  app.lire("voirPhoto(formuleParId('r1'), '../bad', () => {})");
+
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(imgsGalerie[0].src, jpegValide);
+  assert.equal(imgsGalerie[1].src, '');
+  assert.equal(imgsGalerie[2].src, '');
+  assert.equal(imgsGalerie[3].src, '');
+
+  assert.equal(imgsVisionneuse[0].src, jpegValide);
+  assert.equal(imgsVisionneuse[1].src, '');
+  assert.equal(imgsVisionneuse[2].src, '');
+  assert.equal(imgsVisionneuse[3].src, '');
+});
