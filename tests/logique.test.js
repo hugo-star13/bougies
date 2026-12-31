@@ -135,3 +135,25 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('sécurité : index.html déclare une Content-Security-Policy stricte', () => {
+  const html = fs.readFileSync(path.join(RACINE, 'index.html'), 'utf8');
+  const m = html.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"\s*>/i);
+  assert.ok(m, 'balise meta Content-Security-Policy absente de index.html');
+  const csp = m[1];
+  for (const directive of [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'self' https://api.frankfurter.app https://api.frankfurter.dev",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ]) {
+    assert.ok(csp.includes(directive), `directive manquante : ${directive}`);
+  }
+  assert.ok(!csp.includes('frame-ancestors'), 'frame-ancestors est ignoré dans une balise meta');
+});
