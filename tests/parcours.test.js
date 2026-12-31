@@ -123,3 +123,55 @@ test('cases de fabrication et pastilles « À racheter » d’au moins 44 px', o
   for (const b of await page.locator('.puce').all()) assert.ok((await b.boundingBox()).height >= 44);
   await page.context().close();
 });
+
+test('mobile : les 5 onglets du bas tiennent sans déborder en français et en anglais (390 px et 360 px)', options, async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 800 }]) {
+    for (const langue of ['fr', 'en']) {
+      const d = donneesV219();
+      d.reglages.langue = langue;
+      const page = await ouvrir(d, viewport);
+      const debordements = await page.evaluate(() => [...document.querySelectorAll('nav.principal a')].map(a => {
+        const span = a.querySelector('span[data-t]');
+        return {
+          texte: span?.textContent?.trim(),
+          lien: a.scrollWidth - a.clientWidth,
+          libelle: span ? span.scrollWidth - span.clientWidth : 0,
+        };
+      }));
+      assert.equal(debordements.length, 5);
+      for (const item of debordements) {
+        assert.ok(item.lien <= 0 && item.libelle <= 0, `${langue} ${viewport.width}px : « ${item.texte} » déborde (${item.lien}/${item.libelle} px)`);
+      }
+      await page.context().close();
+    }
+  }
+});
+
+test('mobile : les lignes de mélange d’une recette s’empilent avec un menu pleine largeur', options, async () => {
+  const page = await ouvrir(donneesV219(), { width: 390, height: 844 });
+  await page.goto(adresse + '#/formule/r1/modifier');
+  const ligne = page.locator('.lines .line').first();
+  const select = await ligne.locator('select').boundingBox();
+  const pct = await ligne.locator('input[data-champ="pct"]').boundingBox();
+  const retirer = await ligne.locator('button[data-action="retirer"]').boundingBox();
+  assert.ok(select.width > 260, `select trop étroit : ${Math.round(select.width)} px`);
+  assert.ok(pct.y >= select.y + select.height, 'le champ % doit être sous le menu');
+  assert.ok(Math.abs(pct.y - retirer.y) < 10, 'le champ % et le bouton retirer doivent être sur la même ligne');
+  await page.context().close();
+});
+
+test('mobile : le bandeau de sauvegarde est différé puis masquable avec « Plus tard »', options, async () => {
+  const d = donneesV219();
+  d.derniereSauvegarde = null;
+  let page = await ouvrir(d, { width: 390, height: 844 });
+  assert.equal(await page.locator('.bandeau-sauvegarde').count(), 0);
+  await page.context().close();
+
+  d.formules.push({ ...structuredClone(d.formules[0]), id: 'r3', nom: 'Vanille' });
+  page = await ouvrir(d, { width: 390, height: 844 });
+  assert.equal(await page.locator('.bandeau-sauvegarde').count(), 1);
+  await page.click('[data-action="reporter-sauvegarde"]');
+  assert.equal(await page.locator('.bandeau-sauvegarde').count(), 0);
+  assert.ok((await etat(page)).ui.rappelSauvegardeReporte);
+  await page.context().close();
+});

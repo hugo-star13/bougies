@@ -18,7 +18,7 @@ const TEXTES = {
     couches: 'Couches', parPot: 'Par pot', parTaille: 'Détail par taille de pot', pourTaille: 'Pour', meche: 'Mèche', design: 'Design', prochaineFois: 'La prochaine fois',
     rappelJamais: 'Aucune sauvegarde pour l’instant.',
     rappelJours: j => `Dernière sauvegarde il y a ${j} jours.`,
-    rappelTexte: 'Pensez à sauvegarder vos formules.', sauvegarder: 'Sauvegarder',
+    rappelTexte: 'Pensez à sauvegarder vos formules.', sauvegarder: 'Sauvegarder', plusTard: 'Plus tard',
     formules: 'Formules', rechercher: 'Rechercher un nom ou une senteur', nouvelle: '+ Nouvelle', calculer: 'Calculer',
     aucuneFormule: 'Aucune formule pour l’instant.', aucuneCorrespond: 'Aucune formule ne correspond.', favori: 'Favori',
     nouvelleFormule: 'Nouvelle formule', nom: 'Nom', exNomFormule: 'ex. Hazelnut Mocha',
@@ -162,7 +162,7 @@ const TEXTES = {
     couches: 'Layers', parPot: 'Per jar', parTaille: 'Breakdown by jar size', pourTaille: 'For', meche: 'Wick', design: 'Design', prochaineFois: 'Next time',
     rappelJamais: 'No backup yet.',
     rappelJours: j => `Last backup ${j} days ago.`,
-    rappelTexte: 'Remember to back up your recipes.', sauvegarder: 'Back up',
+    rappelTexte: 'Remember to back up your recipes.', sauvegarder: 'Back up', plusTard: 'Later',
     formules: 'Recipes', rechercher: 'Search a name or a scent', nouvelle: '+ New', calculer: 'Calculate',
     aucuneFormule: 'No recipes yet.', aucuneCorrespond: 'No recipe matches.', favori: 'Favourite',
     nouvelleFormule: 'New recipe', nom: 'Name', exNomFormule: 'e.g. Hazelnut Mocha',
@@ -752,10 +752,15 @@ function aller(hash) {
 function bandeauSauvegarde() {
   if (!etat.formules.length) return '';
   const derniere = etat.derniereSauvegarde ? new Date(etat.derniereSauvegarde) : null;
+  if (!derniere && etat.formules.length < 3) return '';
   const jours = derniere ? (Date.now() - derniere) / 864e5 : Infinity;
   if (jours < RAPPEL_SAUVEGARDE_JOURS) return '';
-  return `<div class="card"><span class="warn">${derniere ? t('rappelJours', Math.floor(jours)) : t('rappelJamais')}</span>
-    ${t('rappelTexte')} <a href="#/reglages">${t('sauvegarder')}</a></div>`;
+  const reporte = etat.ui.rappelSauvegardeReporte ? new Date(etat.ui.rappelSauvegardeReporte) : null;
+  if (reporte && !Number.isNaN(reporte.getTime()) && (Date.now() - reporte) / 864e5 < RAPPEL_SAUVEGARDE_JOURS) return '';
+  return `<div class="card bandeau-fab bandeau-sauvegarde"><span><span class="warn">${derniere ? t('rappelJours', Math.floor(jours)) : t('rappelJamais')}</span>
+    ${t('rappelTexte')}</span>
+    <div class="actions"><a class="btn small" href="#/reglages">${t('sauvegarder')}</a>
+    <button class="small" data-action="reporter-sauvegarde">${t('plusTard')}</button></div></div>`;
 }
 
 function contenantsTries() {
@@ -1862,6 +1867,7 @@ async function exporter() {
   try {
     if (!await partagerFichier(fichier)) return;
     etat.derniereSauvegarde = new Date().toISOString();
+    delete etat.ui.rappelSauvegardeReporte;
     enregistrer();
     vueReglages();
     toast(t('sauvegardeCreee'));
@@ -2310,6 +2316,11 @@ app.addEventListener('click', ev => {
       enregistrer();
       brouillon = null;
       aller('#/stock');
+      break;
+    case 'reporter-sauvegarde':
+      etat.ui.rappelSauvegardeReporte = new Date().toISOString();
+      enregistrer();
+      vueCalcul();
       break;
     case 'exporter':
       exporter();

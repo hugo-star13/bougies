@@ -135,3 +135,46 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('rappel de sauvegarde : différé jusqu’à 3 formules, ou après 14 jours, et reportable', () => {
+  const d = donneesV219();
+  d.derniereSauvegarde = null;
+  let app = chargerApp(d);
+  assert.equal(app.lire('bandeauSauvegarde()'), '');
+
+  d.formules.push({ ...structuredClone(d.formules[0]), id: 'r3', nom: 'Vanille' });
+  app = chargerApp(d);
+  assert.match(app.lire('bandeauSauvegarde()'), /data-action="reporter-sauvegarde"/);
+
+  app.toucher('reporter-sauvegarde');
+  assert.ok(app.lire('etat.ui.rappelSauvegardeReporte'));
+  assert.equal(app.lire('bandeauSauvegarde()'), '');
+
+  // Après 14 jours de report, le rappel revient.
+  app.lire(`etat.ui.rappelSauvegardeReporte = new Date(Date.now() - 15 * 864e5).toISOString()`);
+  assert.match(app.lire('bandeauSauvegarde()'), /data-action="reporter-sauvegarde"/);
+
+  // Même avec une seule formule, une sauvegarde vieille de plus de 14 jours déclenche le rappel.
+  const ancien = donneesV219();
+  ancien.formules = [ancien.formules[0]];
+  ancien.derniereSauvegarde = new Date(Date.now() - 15 * 864e5).toISOString();
+  app = chargerApp(ancien);
+  assert.match(app.lire('bandeauSauvegarde()'), /15 jours/);
+
+  ancien.derniereSauvegarde = new Date(Date.now() - 5 * 864e5).toISOString();
+  app = chargerApp(ancien);
+  assert.equal(app.lire('bandeauSauvegarde()'), '');
+});
+
+test('sauvegarde : exporter efface le report du rappel', async () => {
+  const d = donneesV219();
+  d.derniereSauvegarde = null;
+  d.ui.rappelSauvegardeReporte = new Date().toISOString();
+  const app = chargerApp(d, {
+    File: class { constructor(parts, name) { this.parts = parts; this.name = name; } },
+    navigator: { language: 'fr-CH', canShare: () => true, share: async () => {} },
+  });
+  await app.exporter();
+  assert.ok(app.lire('etat.derniereSauvegarde'));
+  assert.equal(app.lire('etat.ui.rappelSauvegardeReporte'), undefined);
+});
