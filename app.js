@@ -52,6 +52,8 @@ const TEXTES = {
     sauvegardeCreee: 'Sauvegarde créée', sauvegardeEchouee: 'La sauvegarde a échoué',
     confirmerRestauration: (f, c) => `Remplacer les données actuelles par cette sauvegarde (${f} formules, ${c} contenants) ?`,
     sauvegardeRestauree: 'Sauvegarde restaurée', fichierInvalide: 'Ce fichier n’est pas une sauvegarde valide',
+    sauvegardeTropLourde: mo => `Ce fichier est trop volumineux (max ${mo} Mo)`,
+    sauvegardeTropGrande: 'Cette sauvegarde contient trop de données ou de photos pour être importée',
     enregistrementImpossible: 'Impossible d’enregistrer sur cet appareil',
     modifier: 'Modifier', retour: '‹ Formules', photos: 'Photos', ajouterPhotos: '+ Ajouter des photos',
     aucunePhoto: 'Pas encore de photo.', supprimerPhoto: 'Supprimer cette photo ?', photoAjoutee: n => `${n} photo(s) ajoutée(s)`,
@@ -196,6 +198,8 @@ const TEXTES = {
     sauvegardeCreee: 'Backup created', sauvegardeEchouee: 'Backup failed',
     confirmerRestauration: (f, c) => `Replace the current data with this backup (${f} recipes, ${c} jars)?`,
     sauvegardeRestauree: 'Backup restored', fichierInvalide: 'This file is not a valid backup',
+    sauvegardeTropLourde: mo => `This file is too large (max ${mo} MB)`,
+    sauvegardeTropGrande: 'This backup contains too many items or photos to be imported',
     enregistrementImpossible: 'Could not save on this device',
     modifier: 'Edit', retour: '‹ Recipes', photos: 'Photos', ajouterPhotos: '+ Add photos',
     aucunePhoto: 'No photos yet.', supprimerPhoto: 'Delete this photo?', photoAjoutee: n => `${n} photo(s) added`,
@@ -1922,15 +1926,50 @@ async function chargerRecettes() {
   }
 }
 
+const IMPORT_TAILLE_MAX = 10 * 1024 * 1024; // 10 Mo
+const IMPORT_ELEMENTS_MAX = 2000;
+const IMPORT_PHOTOS_MAX = 500;
+const IMPORT_PHOTO_TAILLE_MAX = 500 * 1024; // 500 Ko par photo
+const IMPORT_COLLECTIONS = ['formules', 'contenants', 'stock', 'produits', 'mouvements'];
+
+class ErreurImport extends Error {}
+
+function verifierSauvegarde(donnees) {
+  if (!donnees || typeof donnees !== 'object' || Array.isArray(donnees)) throw new Error('format');
+  if (!Array.isArray(donnees.formules) || !Array.isArray(donnees.contenants)) throw new Error('format');
+  for (const cle of IMPORT_COLLECTIONS) {
+    if (donnees[cle] == null) continue;
+    if (!Array.isArray(donnees[cle])) throw new Error('format');
+    if (donnees[cle].length > IMPORT_ELEMENTS_MAX) throw new ErreurImport(t('sauvegardeTropGrande'));
+  }
+  if (donnees.photos != null) {
+    if (typeof donnees.photos !== 'object' || Array.isArray(donnees.photos)) throw new Error('format');
+    const entrees = Object.entries(donnees.photos);
+    if (entrees.length > IMPORT_PHOTOS_MAX) throw new ErreurImport(t('sauvegardeTropGrande'));
+    for (const [, photo] of entrees) {
+      if (typeof photo !== 'string') throw new Error('format');
+      if (photo.length > IMPORT_PHOTO_TAILLE_MAX) throw new ErreurImport(t('sauvegardeTropGrande'));
+    }
+  }
+}
+
 function importer(ev) {
   const fichier = ev.target.files[0];
   ev.target.value = ''; // sinon, après « Annuler », choisir le même fichier ne fait plus rien
   if (!fichier) return;
+  const maxMo = Math.round(IMPORT_TAILLE_MAX / 1024 / 1024);
+  if (fichier.size > IMPORT_TAILLE_MAX) {
+    toast(t('sauvegardeTropLourde', maxMo));
+    return;
+  }
   const lecteur = new FileReader();
   lecteur.onload = async () => {
     try {
+      if (typeof lecteur.result === 'string' && lecteur.result.length > IMPORT_TAILLE_MAX) {
+        throw new ErreurImport(t('sauvegardeTropLourde', maxMo));
+      }
       const donnees = JSON.parse(lecteur.result);
-      if (!Array.isArray(donnees.formules) || !Array.isArray(donnees.contenants)) throw new Error('format');
+      verifierSauvegarde(donnees);
       if (!confirm(t('confirmerRestauration', donnees.formules.length, donnees.contenants.length))) return;
       await photos('readwrite', s => s.clear());
       for (const [id, photo] of Object.entries(donnees.photos || {})) await ecrirePhoto(id, photo);
@@ -1944,7 +1983,7 @@ function importer(ev) {
       toast(t('sauvegardeRestauree'));
       aller('#/calcul');
     } catch (e) {
-      toast(t('fichierInvalide'));
+      toast(e instanceof ErreurImport ? e.message : t('fichierInvalide'));
     }
   };
   lecteur.readAsText(fichier);
