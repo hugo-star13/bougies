@@ -135,3 +135,36 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('export CSV : neutralise les préfixes de formules, protège les dates et préserve les montants négatifs', async () => {
+  const backup = donneesV219();
+  backup.mouvements.push(
+    { id: 'm-eq', date: '2026-12-30', sens: 'sortie', libelle: '=1+1', montant: 15, mode: 'especes' },
+    { id: 'm-plus', date: '2026-12-29', sens: 'entree', libelle: '+1+1', montant: 10, mode: 'carte' },
+    { id: 'm-minus', date: '2026-12-28', sens: 'sortie', libelle: '-2+3', montant: 5, mode: 'especes' },
+    { id: 'm-at', date: '2026-12-27', sens: 'entree', libelle: '@SUM(1,2)', montant: 8, mode: 'virement' },
+    { id: 'm-tab', date: '2026-12-26', sens: 'sortie', libelle: '\t=1+1', montant: 4, mode: 'especes' },
+    { id: 'm-cr', date: '2026-12-25', sens: 'sortie', libelle: '\r=1+1', montant: 3, mode: 'especes' },
+    { id: 'm-date', date: '=2026-12-24;inject', sens: 'sortie', libelle: 'Stand "été"', montant: 12, mode: 'especes' },
+  );
+  let fichier;
+  const app = chargerApp(backup, {
+    File: globalThis.File,
+    navigator: { language: 'fr-CH', canShare: () => true, share: async ({ files }) => { fichier = files[0]; } },
+  });
+  app.toucher('exporter-csv');
+  assert.ok(fichier, 'un fichier CSV doit être généré');
+  const contenu = (await fichier.text()).replace(/^\uFEFF/, '');
+  const lignes = contenu.split('\r\n');
+
+  assert.equal(lignes[0], '"Date";"Libellé";"Paiement";"Montant (CHF)";"Montant d’origine"');
+  assert.ok(lignes.includes('"2026-12-30";"\'=1+1";"Espèces";-15.00;""'));
+  assert.ok(lignes.includes('"2026-12-29";"\'+1+1";"Carte";10.00;""'));
+  assert.ok(lignes.includes('"2026-12-28";"\'-2+3";"Espèces";-5.00;""'));
+  assert.ok(lignes.includes('"2026-12-27";"\'@SUM(1,2)";"Virement";8.00;""'));
+  assert.ok(lignes.includes('"2026-12-26";"\'\t=1+1";"Espèces";-4.00;""'));
+  assert.ok(contenu.includes('"2026-12-25";"\'\r=1+1";"Espèces";-3.00;""'));
+  assert.ok(lignes.includes('"\'=2026-12-24;inject";"Stand ""été""";"Espèces";-12.00;""'));
+  // Les libellés normaux et les montants négatifs restent inchangés.
+  assert.ok(lignes.includes('"2026-12-05";"Stand";"Espèces";-60.00;""'));
+});

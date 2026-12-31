@@ -1776,10 +1776,14 @@ function exporterCsv() {
   const fr = etat.reglages.langue === 'fr';
   const sep = fr ? ';' : ',';
   const virgule = fr && etat.reglages.devise === 'EUR';
-  const cellule = v => `"${String(v).replace(/"/g, '""')}"`;
+  const cellule = v => {
+    const s = String(v ?? '');
+    const neutre = /^[\t\r\n]*[=+\-@]/.test(s) ? `'${s}` : s;
+    return `"${neutre.replace(/"/g, '""')}"`;
+  };
   const nb = x => virgule ? x.toFixed(2).replace('.', ',') : x.toFixed(2);
   const lignes = [[t('date'), t('libelle'), t('paiement'), t('montant'), t('origine')].map(cellule).join(sep),
-    ...tousMouvements().map(m => [m.date, cellule(m.libelle), cellule(m.mode ? t('modes')[m.mode] : ''), nb(m.montant),
+    ...tousMouvements().map(m => [cellule(m.date), cellule(m.libelle), cellule(m.mode ? t('modes')[m.mode] : ''), nb(m.montant),
       cellule(m.origine ? `${nb(m.origine.montant)} ${m.origine.devise} (${t('taux', m.origine.devise, etat.reglages.devise)} ${m.origine.taux})` : '')].join(sep))];
   const nom = `bougies-rapport-${aujourdhui()}.csv`;
   partagerFichier(new File(['﻿' + lignes.join('\r\n')], nom, { type: 'text/csv' }))
