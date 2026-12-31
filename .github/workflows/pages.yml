@@ -1,0 +1,163 @@
+name: Test and deploy to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Run unit tests
+        run: node --test tests/logique.test.js
+
+  stage:
+    name: Stage and verify runtime assets
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Stage runtime assets into _site/
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir -p _site/lib
+
+          cp \
+            index.html \
+            style.css \
+            app.js \
+            versions.js \
+            facture.js \
+            sw.js \
+            manifest.webmanifest \
+            recettes.chiffre.json \
+            _site/
+
+          cp -R fonts _site/fonts
+          cp -R icons _site/icons
+          cp -R lib/pdfjs _site/lib/pdfjs
+
+      - name: Verify staged runtime assets and exclusions
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const siteDir = path.resolve('_site');
+          const swSource = fs.readFileSync('sw.js', 'utf8');
+          const match = swSource.match(/const\s+FICHIERS\s*=\s*\[([\s\S]*?)\];/);
+          if (!match) {
+            throw new Error('Could not parse FICHIERS array in sw.js');
+          }
+
+          const swPaths = [...match[1].matchAll(/['"]([^'"]+)['"]/g)]
+            .map((m) => m[1])
+            .filter((entry) => entry !== './');
+
+          if (swPaths.length === 0) {
+            throw new Error('No precached paths found in sw.js FICHIERS');
+          }
+
+          const requiredPaths = new Set([
+            ...swPaths,
+            'sw.js',
+            'recettes.chiffre.json',
+            'lib/pdfjs/pdf.min.js',
+            'lib/pdfjs/pdf.worker.min.js',
+          ]);
+
+          for (const relPath of requiredPaths) {
+            const fullPath = path.join(siteDir, relPath);
+            if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+              throw new Error(`Missing required runtime asset in _site/: ${relPath}`);
+            }
+          }
+
+          const forbiddenPaths = [
+            'tests',
+            'tests/logique.test.js',
+            'README.md',
+            'AGENTS.md',
+            '.github',
+          ];
+
+          for (const relPath of forbiddenPaths) {
+            const fullPath = path.join(siteDir, relPath);
+            if (fs.existsSync(fullPath)) {
+              throw new Error(`Forbidden non-runtime path found in _site/: ${relPath}`);
+            }
+          }
+
+          console.log(`Verified ${requiredPaths.size} runtime assets in _site/ and confirmed non-runtime exclusions.`);
+          EOF
+
+      - name: Configure GitHub Pages
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload Pages artifact
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+      - name: Attest build provenance
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/artifact.tar
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: stage
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
