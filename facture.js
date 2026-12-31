@@ -239,7 +239,6 @@ function nomPropose(description, liste, type) {
     .replace(/\d+(?:[.,]\d+)?\s*(?:kg|g|gr|l|cl|ml)\b/gi, ' ');
   s = s.replace(/^\s*\d{1,4}\s*(?:x|×|pce?s?|stk)?\s+/i, '')
     .replace(/\b(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,}\b/g, ' ') // références
-    .replace(/\b\d+\b/g, m => (/\d/.test(m) ? m : ''))
     .replace(/\b(chf|eur|usd|gbp|fr\.)\b|[€$£]/gi, ' ')
     .replace(/[-–(:]?\s*\b(offerte?s?|gratuite?s?|cadeau|gift|free|gratis|kostenlos)\b\s*\)?/gi, ' ')
     .replace(/\s{2,}.*$/, '') // colonnes après le libellé
@@ -368,7 +367,7 @@ function preparerVerification(lu, apercus, texte) {
 
 function vueFacture() {
   const retour = `<div class="entete-fiche"><a class="btn small" href="#/stock">${t('retourStock')}</a></div>`;
-  if (!facture || facture.etape === 'choix') {
+  if (!facture) {
     app.innerHTML = `${retour}<h2>${t('factureTitre')}</h2>
       <div class="card"><p style="margin-top:0">${t('factureAide')}</p>
         <div class="actions"><button class="primary" data-action="choisir-facture">${t('choisirFacture')}</button></div>
@@ -413,7 +412,7 @@ function vueFacture() {
           <input id="f-taux" data-f="taux" inputmode="decimal" value="${esc(f.taux)}">
           <p class="muted" style="margin:4px 0 0">${esc(f.tauxNote)}</p></div></div>` : ''}
       ${apercusHtml()}
-      ${f.texte?.length ? `<details class="texte-lu"><summary>${t('texteLu')}</summary><pre>${esc(f.texte.join('\n'))}</pre></details>` : ''}
+      ${f.texte?.length ? `<details><summary>${t('texteLu')}</summary><pre>${esc(f.texte.join('\n'))}</pre></details>` : ''}
     </div>
     <p class="muted">${f.lignes.length ? t('lignesLues', f.lignes.length) : t('aucuneLigneLue')}</p>
     ${f.lignes.map((l, i) => {
