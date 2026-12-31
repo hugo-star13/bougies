@@ -47,7 +47,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; scroll-padding-bottom: calc(var(--barre-bas) + env(safe-area-inset-bottom) + 16px); }
 body {
   margin: 0;
   background: var(--bg);
@@ -114,6 +114,10 @@ main { max-width: 900px; margin: 0 auto; padding: 16px max(20px, env(safe-area-i
 .duo > * { min-width: 0; }
 @media (min-width: 1000px) {
   .duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
+  .duo.calc { grid-template-rows: auto 1fr; }
+  .duo.calc > :first-child { grid-column: 1; grid-row: 1; }
+  .duo.calc #notes-recette { grid-column: 1; grid-row: 2; }
+  .duo.calc #resultat { grid-column: 2; grid-row: 1 / span 2; }
   .duo.fab { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .colle { position: sticky; top: calc(env(safe-area-inset-top) + 20px); }
   .duo .grid2 { grid-template-columns: 1fr; }
@@ -146,7 +150,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 button, .btn {
   font: inherit; font-weight: 700; cursor: pointer;
   min-height: 48px; padding: 10px 18px; border-radius: var(--radius-sm);
-  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  border: 1px solid var(--border-control); background: var(--card); color: var(--ink);
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   text-decoration: none; transition: transform .1s, filter .1s;
 }
@@ -274,10 +278,11 @@ button:disabled { opacity: .4; cursor: default; }
 /* Refonte : même identité sauge, plus de contraste entre fond et cartes, moins de cadres. */
 :root {
   --bg: #f0f2eb; --card: #fdfdfb; --side: #e2e8dc; --line: #dfe5da;
+  --border-control: #758a7d;
   --ok: #3f5f4e; --rose: #f6e3e1; --rose-ligne: #ebc9c7;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #131a17; --card: #1d2622; --side: #18201c; --line: #2c3832; --ok: #9cc4ad; --rose: #3a282b; --rose-ligne: #5a3a3e; }
+  :root { --bg: #131a17; --card: #1d2622; --side: #18201c; --line: #2c3832; --border-control: #718679; --ok: #9cc4ad; --rose: #3a282b; --rose-ligne: #5a3a3e; }
 }
 body { font-variant-numeric: tabular-nums; }
 .card { box-shadow: none; border-radius: 18px; padding: 22px; }
@@ -366,8 +371,9 @@ table.result td.num .muted { font-weight: 500; font-size: 14px; }
 
 /* Rapport */
 .moisT td.barres { width: 34%; padding-right: 16px; }
+.table-scroll { overflow-x: auto; border-radius: var(--radius-sm); }
 /* Écran étroit (iPad en écran partagé) : sans les barres, et le tableau défile dans sa carte plutôt que la page. */
-@media (max-width: 500px) { .moisT td.barres { display: none; } .card:has(> .moisT), .card:has(> .journal) { overflow-x: auto; } }
+@media (max-width: 500px) { .moisT td.barres { display: none; } }
 @media (max-width: 359px) { .marque { font-size: 26px; } .topbar nav.second { gap: 0; } .topbar nav.second a { padding: 8px 5px; gap: 4px; font-size: 13px; } table.result td.num { white-space: normal; } }
 .barres i { display: block; height: 7px; border-radius: 4px; min-width: 2px; margin: 3px 0; }
 .barres i.e { background: var(--ok); }
@@ -391,12 +397,6 @@ h3.titre-resultat span { text-transform: none; letter-spacing: 0; }
 .repli summary strong { white-space: nowrap; }
 .senteurs { white-space: normal; }
 .list.recettes li .title { white-space: normal; }
-@media (max-width: 999px) {
-  .duo.calc { display: flex; flex-direction: column; }
-  .duo.calc > div:first-child { display: contents; }
-  .duo.calc #resultat { order: 2; }
-  .duo.calc #notes-recette { order: 3; }
-}
 @media (min-width: 700px) and (max-width: 999px) {
   .list.serre { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .list.serre li { margin-bottom: 0; }

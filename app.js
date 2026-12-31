@@ -831,9 +831,9 @@ function vueCalcul() {
     <div>
     ${Array.from({ length: nbLots }, (_, k) => carte(k)).join('')}
     ${nbLots < LETTRES.length && etat.formules.length > 1 ? `<button class="ajout-recette" data-action="ajouter-recette">${t('autreRecette')}</button>` : ''}
-    <div id="notes-recette"></div>
     </div>
     <div class="card colle" id="resultat"></div>
+    <div id="notes-recette"></div>
     </div>`;
   afficherResultat();
 }
@@ -1687,13 +1687,13 @@ function vueRapport() {
       <div class="tuile"><span class="l">${t('sorties')}</span><span class="v">${euros(an.s)}</span><span class="d">${t('tAchatsDepenses')}</span></div>
       <div class="tuile ${an.e - an.s < 0 ? 'neg' : 'pos'}"><span class="l">${t('solde')}</span><span class="v">${euros(an.e - an.s)}</span><span class="d">${an.e - an.s < 0 ? t('tSoldeNeg') : t('tSoldePos')}</span></div>
     </div>
-    ${mois.length ? `<div class="card"><h3 style="margin-top:0">${t('mois')}</h3><table class="result petit moisT">
+    ${mois.length ? `<div class="card"><h3 style="margin-top:0">${t('mois')}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t('mois'))}"><table class="result petit moisT">
         <tr><td></td><td class="barres"></td><td class="num muted">${t('entrees')}</td><td class="num muted">${t('sorties')}</td><td class="num muted">${t('solde')}</td></tr>
         ${(() => { const max = Math.max(...mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return Math.max(x.e, x.s); }), 1);
           return mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return `<tr><td>${nomMois(m)}</td>
           <td class="barres"><i class="e" style="width:${x.e / max * 100}%"></i><i class="s" style="width:${x.s / max * 100}%"></i></td>
           <td class="num">${euros(x.e)}</td><td class="num">${euros(x.s)}</td><td class="num">${signe(x.e - x.s)}</td></tr>`; }).join(''); })()}
-      </table></div>` : ''}
+      </table></div></div>` : ''}
     <details class="card repli saisie">
       <summary><span>+ ${t('autreMouvement')}</span></summary>
       <div class="grid2">
@@ -1710,10 +1710,10 @@ function vueRapport() {
     </details>
     <div class="card">
       <h3 style="margin-top:0">${t('mouvements')}</h3>
-      ${liste.length ? `<table class="result petit journal">${liste.map((m, k) => `${k === 0 || liste[k - 1].date.slice(0, 7) !== m.date.slice(0, 7) ? `<tr class="mois"><td colspan="2">${nomMois(m.date.slice(0, 7))}</td></tr>` : ''}<tr>
+      ${liste.length ? `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t('mouvements'))}"><table class="result petit journal">${liste.map((m, k) => `${k === 0 || liste[k - 1].date.slice(0, 7) !== m.date.slice(0, 7) ? `<tr class="mois"><td colspan="2">${nomMois(m.date.slice(0, 7))}</td></tr>` : ''}<tr>
         <td><span class="jour">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' })}</span>${esc(m.libelle)}<span class="pct">${m.mode ? t('modes')[m.mode] : ''}</span></td>
         <td class="num">${signe(m.montant)}${origineTexte(m.origine)}${m.manuel ? ` <button class="small" data-action="supprimer-mouvement" data-id="${m.id}" aria-label="${t('supprimer')}">${ICONES.croix}</button>` : ''}</td></tr>`).join('')}
-      </table>` : `<p class="muted">${t('aucunMouvement')}</p>`}
+      </table></div>` : `<p class="muted">${t('aucunMouvement')}</p>`}
     </div>`;
 }
 
