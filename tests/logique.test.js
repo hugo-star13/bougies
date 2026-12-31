@@ -135,3 +135,42 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('tauxDuJour : appelle directement Frankfurter v1, met en cache et gère les dates futures', async () => {
+  const appels = [];
+  const app = chargerApp(donneesV219(), {
+    fetch: async url => {
+      appels.push(url);
+      return { json: async () => ({ date: '2026-11-27', rates: { CHF: 0.9345 } }) };
+    },
+  });
+  const r1 = await app.tauxDuJour('2026-11-28', 'EUR', 'CHF');
+  assert.deepEqual(appels, ['https://api.frankfurter.dev/v1/2026-11-28?base=EUR&symbols=CHF']);
+  assert.deepEqual({ ...r1 }, { taux: 0.9345, date: '2026-11-27' });
+
+  // Deuxième appel pour la même date : servi depuis le cache sans requête réseau.
+  const r2 = await app.tauxDuJour('2026-11-28', 'EUR', 'CHF');
+  assert.equal(appels.length, 1);
+  assert.deepEqual({ ...r2 }, { taux: 0.9345, date: '2026-11-27' });
+
+  // Date future : utilise /latest.
+  await app.tauxDuJour('2099-01-01', 'EUR', 'CHF');
+  assert.equal(appels[1], 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CHF');
+});
+
+test('tauxDuJour : hors ligne ou réponse incomplète, renvoie le dernier taux connu sinon null', async () => {
+  const appels = [];
+  const appSansCache = chargerApp(donneesV219(), {
+    fetch: async url => { appels.push(url); throw new Error('hors ligne'); },
+  });
+  assert.equal(await appSansCache.tauxDuJour('2026-11-28', 'EUR', 'CHF'), null);
+  assert.deepEqual(appels, ['https://api.frankfurter.dev/v1/2026-11-28?base=EUR&symbols=CHF']);
+
+  const donnees = donneesV219();
+  donnees.taux = { 'dernier:EUR>CHF': 0.94 };
+  const appAvecCache = chargerApp(donnees, {
+    fetch: async () => ({ json: async () => ({ date: '2026-11-28', rates: {} }) }),
+  });
+  const secours = await appAvecCache.tauxDuJour('2026-11-28', 'EUR', 'CHF');
+  assert.deepEqual({ ...secours }, { taux: 0.94, horsLigne: true });
+});

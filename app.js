@@ -552,19 +552,16 @@ async function tauxDuJour(date, de, vers) {
   const cle = `${date}:${de}>${vers}`;
   if (etat.taux[cle]) return { taux: etat.taux[cle], date: etat.taux[cle + ':date'] || date };
   const jour = date > aujourdhui() ? 'latest' : date;
-  for (const url of [`https://api.frankfurter.app/${jour}?from=${de}&to=${vers}`,
-    `https://api.frankfurter.dev/v1/${jour}?base=${de}&symbols=${vers}`]) {
-    try {
-      const r = await (await fetch(url)).json();
-      if (r.rates?.[vers]) {
-        etat.taux[cle] = r.rates[vers];
-        etat.taux[cle + ':date'] = r.date;
-        etat.taux[`dernier:${de}>${vers}`] = r.rates[vers];
-        enregistrer();
-        return { taux: r.rates[vers], date: r.date };
-      }
-    } catch (e) { /* essai suivant */ }
-  }
+  try {
+    const r = await (await fetch(`https://api.frankfurter.dev/v1/${jour}?base=${de}&symbols=${vers}`)).json();
+    if (r.rates?.[vers]) {
+      etat.taux[cle] = r.rates[vers];
+      etat.taux[cle + ':date'] = r.date;
+      etat.taux[`dernier:${de}>${vers}`] = r.rates[vers];
+      enregistrer();
+      return { taux: r.rates[vers], date: r.date };
+    }
+  } catch (e) { /* hors ligne */ }
   const dernier = etat.taux[`dernier:${de}>${vers}`];
   return dernier ? { taux: dernier, horsLigne: true } : null;
 }
