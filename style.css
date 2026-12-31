@@ -158,6 +158,9 @@ button.danger { color: var(--danger); background: var(--rose); border-color: var
 button.small { min-height: 44px; padding: 6px 14px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.actions.barre-recherche { align-items: flex-end; }
+.champ-recherche { flex: 1 1 240px; min-width: 0; }
+.champ-recherche label { margin: 0 0 6px; }
 
 .list { list-style: none; margin: 0; padding: 0; }
 .list li {
@@ -184,8 +187,10 @@ button.small { min-height: 44px; padding: 6px 14px; }
 .pastille.t2 { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
 .pastille.t3 { background: var(--side); }
 
-.lines .line { display: grid; grid-template-columns: 1fr 110px 48px; gap: 8px; margin-bottom: 8px; align-items: center; }
-.lines .line button { padding: 0; }
+.lines .line { display: grid; grid-template-columns: minmax(0, 1fr) 104px 48px; gap: 8px; margin-bottom: 12px; align-items: end; }
+.lines .line .champ-ligne { min-width: 0; }
+.lines .line label { margin: 0 0 4px; font-size: 14px; line-height: 1.2; white-space: nowrap; }
+.lines .line button { padding: 0; min-height: 50px; }
 
 .titre-resultat { margin: 0 0 8px; font: 400 26px/1.2 var(--titres); text-wrap: balance; }
 .titre-resultat span { display: block; margin-top: 2px; font: 700 15px/1.4 var(--texte); color: var(--muted); }
@@ -256,8 +261,9 @@ button:disabled { opacity: .4; cursor: default; }
 .conv p { margin: 4px 0 0; font-size: 15px; }
 
 /* Lecture des factures */
-.apercus-facture { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
-.apercus-facture img { max-height: 180px; max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+.apercus-facture { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; align-items: flex-start; }
+.apercus-facture a { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 700; min-width: 44px; min-height: 44px; }
+.apercus-facture img { max-height: 180px; max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--line); display: block; }
 .ligne-facture .coche { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 800; }
 .ligne-facture .coche input { width: 24px; height: 24px; min-height: 0; accent-color: var(--accent); }
 .ligne-facture .lu { margin: 6px 0 0; }

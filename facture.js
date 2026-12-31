@@ -463,7 +463,7 @@ function vueFacture() {
 
 function apercusHtml() {
   const liste = facture?.apercus || [];
-  return liste.length ? `<div class="apercus-facture">${liste.map(src => `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt=""></a>`).join('')}</div>` : '';
+  return liste.length ? `<div class="apercus-facture">${liste.map((src, i) => `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${esc(t('apercuFacture', i + 1, liste.length))}"><span aria-hidden="true">${esc(t('pageFacture', i + 1))}</span></a>`).join('')}</div>` : '';
 }
 
 function montantFacture(x, devise = facture.devise) {

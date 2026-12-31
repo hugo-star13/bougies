@@ -135,3 +135,69 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('accessibilité : galeriePhotosHtml nomme les boutons photo en français et en anglais', () => {
+  for (const [langue, attendu1, attendu2] of [
+    ['fr', 'Voir la photo 1 sur 2', 'Voir la photo 2 sur 2'],
+    ['en', 'View photo 1 of 2', 'View photo 2 of 2'],
+  ]) {
+    const d = donneesV219();
+    d.reglages.langue = langue;
+    const app = chargerApp(d);
+    const html = app.lire("galeriePhotosHtml(['p1', 'p2'])");
+    assert.match(html, new RegExp(`class="vignette"[^>]*aria-label="${attendu1}"`));
+    assert.match(html, new RegExp(`class="vignette"[^>]*aria-label="${attendu2}"`));
+    assert.match(html, /<img data-photo="p1" alt="">/);
+    assert.match(app.lire('galeriePhotosHtml([])'), /class="muted"/);
+  }
+});
+
+test('accessibilité : apercusHtml nomme les liens de facture en français et en anglais', () => {
+  for (const [langue, attendu] of [
+    ['fr', 'Aperçu de la facture, page 1 sur 2 (nouvel onglet)'],
+    ['en', 'Invoice preview, page 1 of 2 (opens in a new tab)'],
+  ]) {
+    const d = donneesV219();
+    d.reglages.langue = langue;
+    const app = chargerApp(d);
+    app.lire("facture = { apercus: ['data:image/jpeg;base64,aaa', 'data:image/jpeg;base64,bbb'] }");
+    const html = app.lire('apercusHtml()');
+    assert.match(html, new RegExp(`<img src="data:image/jpeg;base64,aaa" alt="${attendu.replace(/[()]/g, '\\$&')}">`));
+    assert.match(html, /<span aria-hidden="true">Page 1<\/span>/);
+    assert.match(html, /<span aria-hidden="true">Page 2<\/span>/);
+  }
+});
+
+test('accessibilité : vueFormules associe un label visible au champ de recherche', () => {
+  for (const [langue, libelle] of [['fr', 'Rechercher'], ['en', 'Search']]) {
+    const d = donneesV219();
+    d.reglages.langue = langue;
+    const app = chargerApp(d);
+    app.lire("vueFormules('Vanille')");
+    const html = app.elements.app.innerHTML;
+    assert.match(html, new RegExp(`<label for="recherche">${libelle}</label>`));
+    assert.match(html, /<input id="recherche" type="search"/);
+  }
+});
+
+test('accessibilité : lignesHtml génère des identifiants uniques et des labels visibles', () => {
+  for (const [langue, nomLabel, pctLabel] of [['fr', 'Nom', 'Part (%)'], ['en', 'Name', 'Share (%)']]) {
+    const d = donneesV219();
+    d.reglages.langue = langue;
+    const app = chargerApp(d);
+    const htmlParfums = app.lire("lignesHtml('parfums', [{ nom: 'Vanille', pct: 60 }, { nom: 'Fraise', pct: 40 }], '')");
+    assert.match(htmlParfums, new RegExp(`<label for="f-parfums-0-nom">${nomLabel}</label>`));
+    assert.match(htmlParfums, new RegExp(`id="f-parfums-0-nom" data-ligne="parfums" data-i="0" data-champ="nom" aria-label="${nomLabel}"`));
+    assert.match(htmlParfums, new RegExp(`<label for="f-parfums-0-pct">${pctLabel.replace(/[()]/g, '\\$&')}</label>`));
+    assert.match(htmlParfums, /<input id="f-parfums-0-pct" data-ligne="parfums" data-i="0" data-champ="pct"/);
+    assert.match(htmlParfums, /id="f-parfums-1-nom"/);
+    assert.match(htmlParfums, /id="f-parfums-1-pct"/);
+
+    const htmlCouches = app.lire("lignesHtml('couches', [{ nom: 'Beige', pct: 40 }], 'ex. Blanche')");
+    assert.match(htmlCouches, new RegExp(`<label for="f-couches-0-nom">${nomLabel}</label>`));
+    assert.match(htmlCouches, /<input id="f-couches-0-nom" data-ligne="couches" data-i="0" data-champ="nom"/);
+    assert.match(htmlCouches, new RegExp(`<label for="f-couches-0-pct">${pctLabel.replace(/[()]/g, '\\$&')}</label>`));
+    assert.match(htmlCouches, /<input id="f-couches-0-pct" data-ligne="couches" data-i="0" data-champ="pct"/);
+  }
+});
+

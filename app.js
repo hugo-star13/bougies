@@ -19,7 +19,11 @@ const TEXTES = {
     rappelJamais: 'Aucune sauvegarde pour l’instant.',
     rappelJours: j => `Dernière sauvegarde il y a ${j} jours.`,
     rappelTexte: 'Pensez à sauvegarder vos formules.', sauvegarder: 'Sauvegarder',
-    formules: 'Formules', rechercher: 'Rechercher un nom ou une senteur', nouvelle: '+ Nouvelle', calculer: 'Calculer',
+    formules: 'Formules', rechercher: 'Rechercher un nom ou une senteur', rechercherLabel: 'Rechercher', nouvelle: '+ Nouvelle', calculer: 'Calculer',
+    partPct: 'Part (%)',
+    ouvrirPhoto: (i, n) => `Voir la photo ${i} sur ${n}`,
+    apercuFacture: (i, n) => `Aperçu de la facture, page ${i} sur ${n} (nouvel onglet)`,
+    pageFacture: i => `Page ${i}`,
     aucuneFormule: 'Aucune formule pour l’instant.', aucuneCorrespond: 'Aucune formule ne correspond.', favori: 'Favori',
     nouvelleFormule: 'Nouvelle formule', nom: 'Nom', exNomFormule: 'ex. Hazelnut Mocha',
     typeCire: 'Cire',
@@ -163,7 +167,11 @@ const TEXTES = {
     rappelJamais: 'No backup yet.',
     rappelJours: j => `Last backup ${j} days ago.`,
     rappelTexte: 'Remember to back up your recipes.', sauvegarder: 'Back up',
-    formules: 'Recipes', rechercher: 'Search a name or a scent', nouvelle: '+ New', calculer: 'Calculate',
+    formules: 'Recipes', rechercher: 'Search a name or a scent', rechercherLabel: 'Search', nouvelle: '+ New', calculer: 'Calculate',
+    partPct: 'Share (%)',
+    ouvrirPhoto: (i, n) => `View photo ${i} of ${n}`,
+    apercuFacture: (i, n) => `Invoice preview, page ${i} of ${n} (opens in a new tab)`,
+    pageFacture: i => `Page ${i}`,
     aucuneFormule: 'No recipes yet.', aucuneCorrespond: 'No recipe matches.', favori: 'Favourite',
     nouvelleFormule: 'New recipe', nom: 'Name', exNomFormule: 'e.g. Hazelnut Mocha',
     typeCire: 'Wax',
@@ -1036,8 +1044,11 @@ function vueFormules(filtre = '') {
   const q = filtre.trim().toLowerCase();
   const liste = formulesTriees().filter(f => !q || [f.nom, f.cire, ...f.parfums.map(p => p.nom)].join(' ').toLowerCase().includes(q));
   app.innerHTML = `<h2>${t('formules')}</h2>
-    <div class="actions" style="margin:0 0 16px">
-      <input id="recherche" type="search" placeholder="${t('rechercher')}" value="${esc(filtre)}" style="flex:1">
+    <div class="actions barre-recherche" style="margin:0 0 16px">
+      <div class="champ-recherche">
+        <label for="recherche">${t('rechercherLabel')}</label>
+        <input id="recherche" type="search" placeholder="${t('rechercher')}" value="${esc(filtre)}">
+      </div>
       <a class="btn primary" href="#/formule/nouveau">${t('nouvelle')}</a>
       ${etat.formules.length ? `<a class="btn" href="#/idees">${t('ideesCourt')}</a>` : ''}
     </div>
@@ -1086,12 +1097,30 @@ function menuNoms(type, valeur, attributs) {
 const MENU_LIGNE = { parfums: 'parfum', colorants: 'couleur' };
 
 function lignesHtml(cle, lignes, exemple) {
-  return lignes.map((l, i) => `<div class="line">
-      ${MENU_LIGNE[cle] ? menuNoms(MENU_LIGNE[cle], l.nom, `data-ligne="${cle}" data-i="${i}" data-champ="nom" aria-label="${t('nom')}"`)
-        : `<input data-ligne="${cle}" data-i="${i}" data-champ="nom" placeholder="${exemple}" value="${esc(l.nom)}">`}
-      <input data-ligne="${cle}" data-i="${i}" data-champ="pct" inputmode="decimal" placeholder="%" value="${esc(l.pct)}">
-      <button data-action="retirer" data-cle="${cle}" data-i="${i}" aria-label="${t('retirer')}">${ICONES.croix}</button>
-    </div>`).join('');
+  return lignes.map((l, i) => {
+    const idNom = `f-${cle}-${i}-nom`;
+    const idPct = `f-${cle}-${i}-pct`;
+    return `<div class="line">
+      <div class="champ-ligne">
+        <label for="${idNom}">${t('nom')}</label>
+        ${MENU_LIGNE[cle] ? menuNoms(MENU_LIGNE[cle], l.nom, `id="${idNom}" data-ligne="${cle}" data-i="${i}" data-champ="nom" aria-label="${t('nom')}"`)
+          : `<input id="${idNom}" data-ligne="${cle}" data-i="${i}" data-champ="nom" placeholder="${exemple}" value="${esc(l.nom)}">`}
+      </div>
+      <div class="champ-ligne">
+        <label for="${idPct}">${t('partPct')}</label>
+        <input id="${idPct}" data-ligne="${cle}" data-i="${i}" data-champ="pct" inputmode="decimal" placeholder="%" value="${esc(l.pct)}">
+      </div>
+      <button type="button" data-action="retirer" data-cle="${cle}" data-i="${i}" aria-label="${t('retirer')}">${ICONES.croix}</button>
+    </div>`;
+  }).join('');
+}
+
+function galeriePhotosHtml(photos) {
+  const liste = photos || [];
+  if (!liste.length) return `<p class="muted">${t('aucunePhoto')}</p>`;
+  return `<div class="galerie">
+    ${liste.map((p, i) => `<button type="button" class="vignette" data-action="voir-photo" data-id="${esc(p)}" aria-label="${esc(t('ouvrirPhoto', i + 1, liste.length))}"><img data-photo="${esc(p)}" alt=""></button>`).join('')}
+  </div>`;
 }
 
 // Fiche en lecture seule ; le bouton Modifier ouvre le formulaire.
@@ -1134,9 +1163,7 @@ function vueFiche(id) {
     </div>` : ''}
     <div class="card">
       <h3 style="margin-top:0">${t('photos')}</h3>
-      ${(f.photos || []).length ? `<div class="galerie">
-        ${f.photos.map(p => `<button class="vignette" data-action="voir-photo" data-id="${p}"><img data-photo="${p}" alt=""></button>`).join('')}
-      </div>` : `<p class="muted">${t('aucunePhoto')}</p>`}
+      ${galeriePhotosHtml(f.photos)}
       <div class="actions">
         <button data-action="ajouter-photos">${t('ajouterPhotos')}</button>
         <input type="file" id="fichier-photos" accept="image/*" multiple hidden>
@@ -1334,9 +1361,7 @@ function vueContenant(id) {
     <div class="card">
       <h3 style="margin-top:0">${t('photos')}</h3>
       ${c.estNouvelle ? `<p class="muted">${t('photosContenant')}</p>` : `
-        ${(c.photos || []).length ? `<div class="galerie">
-          ${c.photos.map(ph => `<button class="vignette" data-action="voir-photo" data-id="${ph}"><img data-photo="${ph}" alt=""></button>`).join('')}
-        </div>` : `<p class="muted">${t('aucunePhoto')}</p>`}
+        ${galeriePhotosHtml(c.photos)}
         <div class="actions">
           <button data-action="ajouter-photos">${t('ajouterPhotos')}</button>
           <input type="file" id="fichier-photos" accept="image/*" multiple hidden>
