@@ -429,7 +429,7 @@ function vueFacture() {
           <div><label for="fl-cible-${i}">${t('article')}</label>
             <select id="fl-cible-${i}" data-fl="cible" data-i="${i}">
               <option value="" ${l.cible ? '' : 'selected'}>${esc(t('nouvelArticleNom', l.nom))}</option>
-              ${articles.map(a => `<option value="${a.id}" ${a.id === l.cible ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}
+              ${articles.map(a => `<option value="${esc(a.id)}" ${a.id === l.cible ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}
             </select></div>
         </div>
         ${l.cible ? '' : `<label for="fl-nom-${i}">${t('nomNouvel')}</label>
@@ -463,7 +463,7 @@ function vueFacture() {
 
 function apercusHtml() {
   const liste = facture?.apercus || [];
-  return liste.length ? `<div class="apercus-facture">${liste.map(src => `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt=""></a>`).join('')}</div>` : '';
+  return liste.length ? `<div class="apercus-facture">${liste.map(src => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt=""></a>`).join('')}</div>` : '';
 }
 
 function montantFacture(x, devise = facture.devise) {
