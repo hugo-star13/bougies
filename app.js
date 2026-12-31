@@ -295,15 +295,19 @@ const TEXTES = {
 
 // Les textes écrivent « € » ; on affiche la devise choisie dans les Réglages.
 function t(cle, ...args) {
-  const v = TEXTES[etat.reglages.langue][cle] ?? TEXTES.fr[cle];
+  const v = (TEXTES[etat.reglages.langue] || TEXTES.fr)[cle] ?? TEXTES.fr[cle];
   const r = typeof v === 'function' ? v(...args) : v;
-  return typeof r === 'string' ? r.replace(/€/g, etat.reglages.devise) : r;
+  return typeof r === 'string' ? r.replace(/€/g, esc(etat.reglages.devise)) : r;
 }
 
 // ---------- Données ----------
 
 const CLE = 'bougies-donnees-v1';
 const RAPPEL_SAUVEGARDE_JOURS = 14;
+const LANGUES = ['fr', 'en'];
+const DEVISES = ['CHF', 'EUR'];
+const TYPES = ['cire', 'parfum', 'couleur', 'pot', 'meche', 'autre'];
+const ID_SUR = /^[A-Za-z0-9_-]+$/;
 
 function etatVide() {
   return {
@@ -347,17 +351,125 @@ function migrer(donnees) {
   return donnees;
 }
 
+function nombreFini(v, defaut) {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v.replace(',', '.').replace(/\s/g, ''));
+    if (Number.isFinite(n)) return n;
+  }
+  return defaut;
+}
+
+function normaliserId(id, carte) {
+  if (typeof id === 'string' && ID_SUR.test(id)) return id;
+  if (carte && typeof id === 'string' && carte.has(id)) return carte.get(id);
+  const nouveau = nouvelId();
+  if (carte && typeof id === 'string' && id) carte.set(id, nouveau);
+  return nouveau;
+}
+
+function normaliserOrigine(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return undefined;
+  if (typeof o.devise !== 'string' || !/^[A-Z]{3}$/.test(o.devise)) return undefined;
+  return { ...o, montant: nombre(o.montant), taux: nombre(o.taux) };
+}
+
 function depuisDonnees(donnees) {
   const vide = etatVide();
+  if (!donnees || typeof donnees !== 'object' || Array.isArray(donnees)) return vide;
   const e = Object.assign(vide, migrer(donnees));
   // Object.assign ci-dessus a remplacé vide.reglages par celui des données : on repart des valeurs par défaut.
-  e.reglages = Object.assign(etatVide().reglages, donnees.reglages);
-  e.reglages.temperatures = Object.assign(etatVide().reglages.temperatures, e.reglages.temperatures);
-  e.ui = e.ui || {};
-  e.stock = e.stock || [];
-  e.produits = e.produits || [];
-  e.mouvements = e.mouvements || [];
-  e.taux = e.taux || {};
+  const regDef = etatVide().reglages;
+  const regSrc = donnees.reglages && typeof donnees.reglages === 'object' && !Array.isArray(donnees.reglages) ? donnees.reglages : {};
+  e.reglages = Object.assign(regDef, regSrc);
+  e.reglages.langue = LANGUES.includes(e.reglages.langue) ? e.reglages.langue : etatVide().reglages.langue;
+  e.reglages.devise = DEVISES.includes(e.reglages.devise) ? e.reglages.devise : 'CHF';
+  e.reglages.dosageDefaut = nombreFini(e.reglages.dosageDefaut, 8);
+  e.reglages.densite = nombreFini(e.reglages.densite, 0.9);
+  e.reglages.densiteParfum = nombreFini(e.reglages.densiteParfum, 1);
+  const tempDef = etatVide().reglages.temperatures;
+  const tempSrc = e.reglages.temperatures && typeof e.reglages.temperatures === 'object' && !Array.isArray(e.reglages.temperatures) ? e.reglages.temperatures : {};
+  e.reglages.temperatures = Object.assign({}, tempDef);
+  for (const k of Object.keys(tempDef)) {
+    const v = tempSrc[k];
+    if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) e.reglages.temperatures[k] = String(v);
+  }
+  const idFormules = new Map();
+  const idContenants = new Map();
+  e.formules = (Array.isArray(e.formules) ? e.formules : []).filter(f => f && typeof f === 'object').map(f => {
+    f.id = normaliserId(f.id, idFormules);
+    if (!Array.isArray(f.parfums)) f.parfums = [];
+    if (f.photos !== undefined) f.photos = Array.isArray(f.photos) ? f.photos.filter(p => typeof p === 'string' && ID_SUR.test(p)) : [];
+    return f;
+  });
+  e.contenants = (Array.isArray(e.contenants) ? e.contenants : []).filter(c => c && typeof c === 'object').map(c => {
+    c.id = normaliserId(c.id, idContenants);
+    if (c.photos !== undefined) c.photos = Array.isArray(c.photos) ? c.photos.filter(p => typeof p === 'string' && ID_SUR.test(p)) : [];
+    return c;
+  });
+  e.stock = (Array.isArray(e.stock) ? e.stock : []).filter(a => a && typeof a === 'object').map(a => {
+    a.id = normaliserId(a.id);
+    if (!TYPES.includes(a.type)) a.type = 'autre';
+    a.quantite = nombre(a.quantite);
+    a.seuil = nombre(a.seuil);
+    if (a.contenant && idContenants.has(a.contenant)) a.contenant = idContenants.get(a.contenant);
+    a.achats = (Array.isArray(a.achats) ? a.achats : []).filter(x => x && typeof x === 'object').map(x => {
+      if (x.date !== undefined) x.date = String(x.date);
+      x.quantite = nombre(x.quantite);
+      x.prix = nombre(x.prix);
+      if (x.origine !== undefined) {
+        const orig = normaliserOrigine(x.origine);
+        if (orig) x.origine = orig; else delete x.origine;
+      }
+      return x;
+    });
+    return a;
+  });
+  e.produits = (Array.isArray(e.produits) ? e.produits : []).filter(p => p && typeof p === 'object').map(p => {
+    p.id = normaliserId(p.id);
+    if (p.formule && idFormules.has(p.formule)) p.formule = idFormules.get(p.formule);
+    if (p.contenant && idContenants.has(p.contenant)) p.contenant = idContenants.get(p.contenant);
+    p.quantite = nombre(p.quantite);
+    p.entrees = (Array.isArray(p.entrees) ? p.entrees : []).filter(x => x && typeof x === 'object').map(x => {
+      if (x.date !== undefined) x.date = String(x.date);
+      x.n = nombre(x.n);
+      x.cout = nombre(x.cout);
+      return x;
+    });
+    p.ventes = (Array.isArray(p.ventes) ? p.ventes : []).filter(x => x && typeof x === 'object').map(x => {
+      if (x.date !== undefined) x.date = String(x.date);
+      x.n = nombre(x.n);
+      x.prix = nombre(x.prix);
+      return x;
+    });
+    return p;
+  });
+  e.mouvements = (Array.isArray(e.mouvements) ? e.mouvements : []).filter(m => m && typeof m === 'object').map(m => {
+    m.id = normaliserId(m.id);
+    if (m.date !== undefined) m.date = String(m.date);
+    m.montant = nombre(m.montant);
+    if (m.origine !== undefined) {
+      const orig = normaliserOrigine(m.origine);
+      if (orig) m.origine = orig; else delete m.origine;
+    }
+    return m;
+  });
+  e.ui = e.ui && typeof e.ui === 'object' && !Array.isArray(e.ui) ? e.ui : {};
+  const normaliserLot = lot => {
+    if (!lot || typeof lot !== 'object') return;
+    if (lot.formule && idFormules.has(lot.formule)) lot.formule = idFormules.get(lot.formule);
+    if (Array.isArray(lot.lignes)) {
+      lot.lignes.forEach(l => {
+        if (!l || typeof l !== 'object') return;
+        if (l.contenant && idContenants.has(l.contenant)) l.contenant = idContenants.get(l.contenant);
+        l.n = nombre(l.n);
+      });
+    }
+    if (Array.isArray(lot.autres)) lot.autres.forEach(normaliserLot);
+  };
+  normaliserLot(e.ui);
+  if (e.ui.fabrication) normaliserLot(e.ui.fabrication);
+  e.taux = e.taux && typeof e.taux === 'object' && !Array.isArray(e.taux) ? e.taux : {};
   return e;
 }
 
@@ -525,7 +637,6 @@ const partCire = (formule, poids) => poids ? calculer(formule, poids).cire : 0;
 
 // ---------- Stock et coûts ----------
 
-const TYPES = ['cire', 'parfum', 'couleur', 'pot', 'meche', 'autre'];
 const UNITE = { cire: 'g', parfum: 'ml', couleur: 'g', pot: 'u', meche: 'u', autre: 'u' };
 
 const articleParId = id => etat.stock.find(a => a.id === id);
@@ -545,8 +656,6 @@ function creerArticle(type, nom, extra = {}) {
 // Les montants sont enregistrés dans la devise des Réglages (CHF). Un achat payé dans une
 // autre devise est converti au cours du jour de l'achat (BCE, via frankfurter), et garde
 // son montant d'origine.
-
-const DEVISES = ['CHF', 'EUR'];
 
 async function tauxDuJour(date, de, vers) {
   const cle = `${date}:${de}>${vers}`;
@@ -618,7 +727,7 @@ function lireMontant(prefixe) {
   return { montant: Math.round(brut * taux * 100) / 100, origine: { montant: brut, devise, taux } };
 }
 
-const origineTexte = o => o ? ` <span class="pct">(${o.montant.toLocaleString(locale(), { style: 'currency', currency: o.devise })})</span>` : '';
+const origineTexte = o => o ? ` <span class="pct">(${esc(nombre(o.montant).toLocaleString(locale(), { style: 'currency', currency: typeof o.devise === 'string' && /^[A-Z]{3}$/.test(o.devise) ? o.devise : (DEVISES.includes(etat.reglages.devise) ? etat.reglages.devise : 'CHF') }))})</span>` : '';
 
 // Prix moyen pondéré de tous les achats, par g, ml ou pièce.
 function coutUnitaire(a) {
@@ -637,7 +746,7 @@ function majBadge() {
 }
 
 function euros(x) {
-  return x.toLocaleString(locale(), { style: 'currency', currency: etat.reglages.devise });
+  return nombre(x).toLocaleString(locale(), { style: 'currency', currency: DEVISES.includes(etat.reglages.devise) ? etat.reglages.devise : 'CHF' });
 }
 
 function quantiteTexte(q, unite) {
@@ -794,7 +903,7 @@ function vueCalcul() {
       ${k ? `<button class="retirer-lot" data-action="retirer-recette" data-lot="${k}" aria-label="${t('retirerRecette')}">${ICONES.croix}</button>` : ''}
       <label for="c-formule-${k}" style="margin-top:0">${nbLots > 1 ? `<span class="lettre l${LETTRES[k]}">${LETTRES[k]}</span> ` : ''}${t('formule')}</label>
       <select id="c-formule-${k}" data-lot-formule="${k}">
-        ${formulesTriees().map(f => `<option value="${f.id}" ${f.id === lot.formule ? 'selected' : ''}>${f.favori ? '★ ' : ''}${esc(f.nom)}</option>`).join('')}
+        ${formulesTriees().map(f => `<option value="${esc(f.id)}" ${f.id === lot.formule ? 'selected' : ''}>${f.favori ? '★ ' : ''}${esc(f.nom)}</option>`).join('')}
       </select>
       ${lot.lignes.map((l, i) => `
         <div class="grid2 pot">
@@ -803,7 +912,7 @@ function vueCalcul() {
             <select id="c-contenant-${k}-${i}" data-lot="${k}" data-pot="${i}" data-champ-pot="contenant">
               ${[['pot', t('pots')], ['moule', t('moules')]].map(([g, titre]) => {
                 const liste = contenantsTries().filter(c => (c.genre || 'pot') === g);
-                return liste.length ? `<optgroup label="${titre}">${liste.map(c => `<option value="${c.id}" ${c.id === l.contenant ? 'selected' : ''}>${esc(c.nom)} (${grammes(nombre(c.poids))})</option>`).join('')}</optgroup>` : '';
+                return liste.length ? `<optgroup label="${titre}">${liste.map(c => `<option value="${esc(c.id)}" ${c.id === l.contenant ? 'selected' : ''}>${esc(c.nom)} (${grammes(nombre(c.poids))})</option>`).join('')}</optgroup>` : '';
               }).join('')}
               <option value="perso" ${l.contenant === 'perso' ? 'selected' : ''}>${t('autrePoids')}</option>
             </select>
@@ -814,7 +923,7 @@ function vueCalcul() {
             <label for="c-nombre-${k}-${i}">${t('nombre')}</label>
             <div class="stepper">
               <button data-action="moins" data-lot="${k}" data-i="${i}" aria-label="−1">−</button>
-              <input id="c-nombre-${k}-${i}" data-lot="${k}" data-pot="${i}" data-champ-pot="n" inputmode="numeric" value="${l.n}">
+              <input id="c-nombre-${k}-${i}" data-lot="${k}" data-pot="${i}" data-champ-pot="n" inputmode="numeric" value="${esc(l.n)}">
               <button data-action="plus" data-lot="${k}" data-i="${i}" aria-label="+1">+</button>
               ${lot.lignes.length > 1 ? `<button data-action="retirer-pot" data-lot="${k}" data-i="${i}" aria-label="${t('retirer')}">${ICONES.croix}</button>` : ''}
             </div>
@@ -909,7 +1018,7 @@ function etapesFournee(lots) {
   const tpDe = f => { const tp = { ...etat.reglages.temperatures }; Object.entries(f.temperatures || {}).forEach(([k, v]) => { if (v) tp[k] = v; }); return tp; };
   const liste = items => `<table class="result petit">${items.map(([nom, g]) => `<tr><td>${nom}</td><td class="num">${g}</td></tr>`).join('')}</table>`;
   const groupes = cle => { const m = new Map(); lots.forEach(x => { const v = tpDe(x.f)[cle]; m.set(v, [...(m.get(v) || []), x]); }); return [...m]; };
-  const titreTemp = (cle, fn) => groupes(cle).map(([v, ls]) => fn(v) + (groupes(cle).length > 1 ? ` (${ls.map(x => x.lettre).join(', ')})` : '')).join(' · ');
+  const titreTemp = (cle, fn) => groupes(cle).map(([v, ls]) => fn(esc(v)) + (groupes(cle).length > 1 ? ` (${ls.map(x => x.lettre).join(', ')})` : '')).join(' · ');
   const calc = lots.map(x => calculer(x.f, x.poids));
   const cires = new Map();
   lots.forEach((x, k) => { const nom = x.f.cire || t('cire'); cires.set(nom, [...(cires.get(nom) || []), [x, calc[k].cire]]); });
@@ -922,10 +1031,10 @@ function etapesFournee(lots) {
   if (partage) etapes.push({ titre: t('etPartager'), detail: liste(lots.map((x, k) => [`${pastilleLot(x)} ${esc(x.f.nom)}`, grammes(calc[k].cire)])) });
   lots.forEach((x, k) => {
     const tp = tpDe(x.f), r = calc[k], couches = (x.f.couches || []).filter(c => c.nom || c.pct);
-    if (x.f.design || couches.length || r.colorants.length) etapes.push({ lot: x, titre: t('etCouleur', tp.couleur),
+    if (x.f.design || couches.length || r.colorants.length) etapes.push({ lot: x, titre: t('etCouleur', esc(tp.couleur)),
       detail: (r.colorants.length ? liste(r.colorants.map(l => [esc(l.nom), grammes(l.g)])) : '') + (x.f.design ? `<p class="muted">${esc(x.f.design)}</p>` : '') });
-    etapes.push({ lot: x, titre: t('etParfum', tp.parfum) });
-    etapes.push({ lot: x, titre: t('etCouler', tp.coulage), detail: liste(x.lignes.map(l => [`${l.n} × ${esc(nomLigne(l))}`, grammes(l.p)])) });
+    etapes.push({ lot: x, titre: t('etParfum', esc(tp.parfum)) });
+    etapes.push({ lot: x, titre: t('etCouler', esc(tp.coulage)), detail: liste(x.lignes.map(l => [`${l.n} × ${esc(nomLigne(l))}`, grammes(l.p)])) });
     (x.f.etapes || '').split('\n').map(e => e.trim()).filter(Boolean).forEach(e => etapes.push({ lot: x, titre: esc(e) }));
   });
   etapes.push({ titre: t('etFinir') });
@@ -1043,14 +1152,14 @@ function vueFormules(filtre = '') {
     </div>
     ${liste.length ? [[t('favoris'), liste.filter(f => f.favori)], [liste.some(f => f.favori) ? t('toutesLesAutres') : '', liste.filter(f => !f.favori)]].filter(g => g[1].length).map(([titre, groupe]) => `${titre ? `<h3>${titre} <span class="compte">${groupe.length}</span></h3>` : ''}<ul class="list recettes">${groupe.map(f => `
       <li>
-        <button class="star" data-action="favori" data-id="${f.id}" aria-label="${t('favori')}" aria-pressed="${!!f.favori}">${f.favori ? ICONES.etoilePleine : ICONES.etoile}</button>
-        <a class="row" href="#/formule/${f.id}">
-          ${(f.photos || []).length ? `<img class="mini" data-photo="${f.photos[0]}" alt="">` : ''}
+        <button class="star" data-action="favori" data-id="${esc(f.id)}" aria-label="${t('favori')}" aria-pressed="${!!f.favori}">${f.favori ? ICONES.etoilePleine : ICONES.etoile}</button>
+        <a class="row" href="#/formule/${esc(f.id)}">
+          ${(f.photos || []).length ? `<img class="mini" data-photo="${esc(f.photos[0])}" alt="">` : ''}
           <div class="grow">
           <div class="title">${esc(f.nom)}</div>
           <div class="sub senteurs">${f.parfums.filter(p => p.nom).map(p => `${esc(p.nom)}${p.pct ? ` <b>${esc(p.pct)}</b>` : ''}`).join('<i> · </i>')}</div>
         </div></a>
-        <button class="small" data-action="calculer" data-id="${f.id}">${t('calculer')}</button>
+        <button class="small" data-action="calculer" data-id="${esc(f.id)}">${t('calculer')}</button>
       </li>`).join('')}</ul>`).join('')
       : `<div class="empty">${etat.formules.length ? t('aucuneCorrespond') : t('aucuneFormule')}</div>`}`;
   afficherPhotos();
@@ -1105,11 +1214,11 @@ function vueFiche(id) {
     <div class="entete-fiche">
       <a class="btn small" href="#/formules">${t('retour')}</a>
       <div class="actions" style="margin:0">
-        <button class="small" data-action="calculer" data-id="${f.id}">${t('calculer')}</button>
-        <a class="btn small primary" href="#/formule/${f.id}/modifier">${ICONES.crayon} ${t('modifier')}</a>
+        <button class="small" data-action="calculer" data-id="${esc(f.id)}">${t('calculer')}</button>
+        <a class="btn small primary" href="#/formule/${esc(f.id)}/modifier">${ICONES.crayon} ${t('modifier')}</a>
       </div>
     </div>
-    <h2><button class="star" data-action="favori" data-id="${f.id}" aria-label="${t('favori')}" aria-pressed="${!!f.favori}">${f.favori ? ICONES.etoilePleine : ICONES.etoile}</button>${esc(f.nom)}</h2>
+    <h2><button class="star" data-action="favori" data-id="${esc(f.id)}" aria-label="${t('favori')}" aria-pressed="${!!f.favori}">${f.favori ? ICONES.etoilePleine : ICONES.etoile}</button>${esc(f.nom)}</h2>
     <div class="duo">
     <div class="card">
       <table class="result">
@@ -1135,7 +1244,7 @@ function vueFiche(id) {
     <div class="card">
       <h3 style="margin-top:0">${t('photos')}</h3>
       ${(f.photos || []).length ? `<div class="galerie">
-        ${f.photos.map(p => `<button class="vignette" data-action="voir-photo" data-id="${p}"><img data-photo="${p}" alt=""></button>`).join('')}
+        ${f.photos.map(p => `<button class="vignette" data-action="voir-photo" data-id="${esc(p)}"><img data-photo="${esc(p)}" alt=""></button>`).join('')}
       </div>` : `<p class="muted">${t('aucunePhoto')}</p>`}
       <div class="actions">
         <button data-action="ajouter-photos">${t('ajouterPhotos')}</button>
@@ -1154,7 +1263,7 @@ function vueFiche(id) {
 function voirPhoto(objet, photoId, rafraichir) {
   const fond = document.createElement('div');
   fond.className = 'visionneuse';
-  fond.innerHTML = `<img data-photo="${photoId}" alt="">
+  fond.innerHTML = `<img data-photo="${esc(photoId)}" alt="">
     <div class="actions">
       <button class="danger" data-v="supprimer">${t('supprimer')}</button>
       <button class="primary" data-v="fermer">${t('fermer')}</button>
@@ -1242,7 +1351,7 @@ function vueFormule(id) {
       <button class="primary" data-action="enregistrer-formule">${t('enregistrer')}</button>
       ${f.estNouvelle ? '' : `<button data-action="dupliquer-formule">${t('dupliquer')}</button>
         <button class="danger" data-action="supprimer-formule">${t('supprimer')}</button>`}
-      <a class="btn" href="${f.estNouvelle ? '#/formules' : `#/formule/${f.id}`}">${t('annuler')}</a>
+      <a class="btn" href="${f.estNouvelle ? '#/formules' : `#/formule/${esc(f.id)}`}">${t('annuler')}</a>
     </div>
     <p class="muted">${t('photosAide')}</p>`;
   retenirBrouillon();
@@ -1277,8 +1386,8 @@ function lireFormulaire() {
 // --- Contenants (pots et moules) ---
 
 function vueContenants() {
-  const ligne = c => `<li><a class="row" href="#/contenant/${c.id}">
-      ${(c.photos || []).length ? `<img class="mini" data-photo="${c.photos[0]}" alt="">` : ''}
+  const ligne = c => `<li><a class="row" href="#/contenant/${esc(c.id)}">
+      ${(c.photos || []).length ? `<img class="mini" data-photo="${esc(c.photos[0])}" alt="">` : ''}
       <div class="grow">
         <div class="title">${esc(c.nom)}</div>
         <div class="sub">${grammes(nombre(c.poids))}${c.volume ? ` · ${esc(c.volume)} ml` : ''}${c.meche ? ` · ${t('meche').toLowerCase()} ${esc(c.meche)}` : ''}</div>
@@ -1321,7 +1430,7 @@ function vueContenant(id) {
         <div><label for="k-volume">${t('volumeEau')}</label>
           <div class="stepper">
             <input id="k-volume" data-champ="volume" inputmode="decimal" value="${esc(c.volume)}" placeholder="180" style="max-width:none">
-            <button class="small" data-action="convertir" style="width:auto;padding:0 12px;font-size:15px">${t('convertir', etat.reglages.densite)}</button>
+            <button class="small" data-action="convertir" style="width:auto;padding:0 12px;font-size:15px">${t('convertir', esc(etat.reglages.densite))}</button>
           </div></div>
         <div><label for="k-poids">${t('poidsVerse')}</label>
           <input id="k-poids" data-champ="poids" inputmode="decimal" value="${esc(c.poids)}" placeholder="${t('exPoids')}"></div>
@@ -1335,7 +1444,7 @@ function vueContenant(id) {
       <h3 style="margin-top:0">${t('photos')}</h3>
       ${c.estNouvelle ? `<p class="muted">${t('photosContenant')}</p>` : `
         ${(c.photos || []).length ? `<div class="galerie">
-          ${c.photos.map(ph => `<button class="vignette" data-action="voir-photo" data-id="${ph}"><img data-photo="${ph}" alt=""></button>`).join('')}
+          ${c.photos.map(ph => `<button class="vignette" data-action="voir-photo" data-id="${esc(ph)}"><img data-photo="${esc(ph)}" alt=""></button>`).join('')}
         </div>` : `<p class="muted">${t('aucunePhoto')}</p>`}
         <div class="actions">
           <button data-action="ajouter-photos">${t('ajouterPhotos')}</button>
@@ -1403,11 +1512,11 @@ function vueBougies() {
       <ul class="list bougies">${liste.map(p => {
         const cout = coutProduit(p);
         const incomplet = p.entrees.some(e => !e.complet);
-        return `<li class="${p.quantite ? '' : 'vide'}"><a class="row" href="#/bougie/${p.id}"><span class="nb">${p.quantite}</span><div class="grow">
+        return `<li class="${p.quantite ? '' : 'vide'}"><a class="row" href="#/bougie/${esc(p.id)}"><span class="nb">${esc(p.quantite)}</span><div class="grow">
           <div class="title">${esc(p.nom.split(' · ')[0])}</div>
           <div class="sub">${esc(p.nom.split(' · ').slice(1).join(' · '))}${cout !== null ? ' · ' : ''}${cout !== null ? `${t('coutUnite')} ${incomplet ? '≥ ' : ''}${euros(cout)}` : ''}${p.prixVente !== '' ? ` · ${t('venteCourt')} ${euros(nombre(p.prixVente))}` : ''}</div>
         </div></a>
-        <button class="small doux" data-action="vendre" data-id="${p.id}" ${p.quantite ? '' : 'disabled'}>${t('vendu')}</button></li>`;
+        <button class="small doux" data-action="vendre" data-id="${esc(p.id)}" ${p.quantite ? '' : 'disabled'}>${t('vendu')}</button></li>`;
       }).join('')}</ul>`
       : `<div class="empty">${t('aucuneBougie')}</div>`}`;
 }
@@ -1415,30 +1524,30 @@ function vueBougies() {
 function vueBougie(id) {
   const p = produitParId(id);
   if (!p) return aller('#/bougies');
-  const date = d => new Date(d).toLocaleDateString(locale());
+  const date = d => esc(new Date(d).toLocaleDateString(locale()));
   app.innerHTML = `
     <div class="entete-fiche"><a class="btn small" href="#/bougies">${t('retourBougies')}</a>
-      <button class="primary small" data-action="vendre" data-id="${p.id}" ${p.quantite ? '' : 'disabled'}>${t('vendu')}</button></div>
+      <button class="primary small" data-action="vendre" data-id="${esc(p.id)}" ${p.quantite ? '' : 'disabled'}>${t('vendu')}</button></div>
     <h2>${esc(p.nom)}</h2>
     <div class="card">
       <div class="grid2">
         <div><label for="b-quantite" style="margin-top:0">${t('enStock')}</label>
-          <input id="b-quantite" inputmode="numeric" value="${p.quantite}"></div>
+          <input id="b-quantite" inputmode="numeric" value="${esc(p.quantite)}"></div>
         <div><label for="b-prix" style="margin-top:0">${t('prixVente')}</label>
           <input id="b-prix" inputmode="decimal" value="${esc(p.prixVente)}"></div>
       </div>
       <div class="actions">
-        <button class="primary" data-action="enregistrer-bougie" data-id="${p.id}">${t('enregistrer')}</button>
-        <button class="danger" data-action="supprimer-bougie" data-id="${p.id}">${t('supprimer')}</button>
+        <button class="primary" data-action="enregistrer-bougie" data-id="${esc(p.id)}">${t('enregistrer')}</button>
+        <button class="danger" data-action="supprimer-bougie" data-id="${esc(p.id)}">${t('supprimer')}</button>
       </div>
     </div>
     <div class="card">
       <h3 style="margin-top:0">${t('fabriquees')}</h3>
-      <table class="result petit">${[...p.entrees].reverse().map(e => `<tr><td>${date(e.date)}<span class="pct">${t('bougies', e.n)}</span></td>
-        <td class="num">${e.complet ? '' : '≥ '}${euros(e.cout / e.n)} <span class="pct">/ ${t('coutUnite')}</span></td></tr>`).join('')}</table>
+      <table class="result petit">${[...p.entrees].reverse().map(e => `<tr><td>${date(e.date)}<span class="pct">${t('bougies', esc(e.n))}</span></td>
+        <td class="num">${e.complet ? '' : '≥ '}${euros(nombre(e.cout) / (nombre(e.n) || 1))} <span class="pct">/ ${t('coutUnite')}</span></td></tr>`).join('')}</table>
       <h3>${t('ventes')}</h3>
-      ${p.ventes.length ? `<table class="result petit">${p.ventes.map((v, i) => [v, i]).reverse().map(([v, i]) => `<tr><td>${date(v.date)}<span class="pct">× ${v.n}${v.mode ? ' · ' + t('modes')[v.mode] : ''}</span></td>
-        <td class="num">${euros(nombre(v.prix))} <button class="small" data-action="annuler-vente" data-id="${p.id}" data-i="${i}" aria-label="${t('supprimer')}">${ICONES.croix}</button></td></tr>`).join('')}</table>`
+      ${p.ventes.length ? `<table class="result petit">${p.ventes.map((v, i) => [v, i]).reverse().map(([v, i]) => `<tr><td>${date(v.date)}<span class="pct">× ${esc(v.n)}${v.mode && t('modes')[v.mode] ? ' · ' + t('modes')[v.mode] : ''}</span></td>
+        <td class="num">${euros(nombre(v.prix))} <button class="small" data-action="annuler-vente" data-id="${esc(p.id)}" data-i="${i}" aria-label="${t('supprimer')}">${ICONES.croix}</button></td></tr>`).join('')}</table>`
         : `<p class="muted">${t('aucuneVente')}</p>`}
     </div>`;
 }
@@ -1499,15 +1608,15 @@ function vueIdees() {
 
   const libres = senteursStock.filter(a => !etat.formules.some(f => f.parfums.some(l => memeNom(l.nom, a.nom))));
 
-  const tailleBouton = (f, x) => `<button class="small" data-action="calculer-idee" data-id="${f.id}" data-contenant="${x.c.id}" data-n="${x.max || 1}">
-      ${esc(x.c.nom)} · ${x.max === null ? '∞' : t('maxBougies', x.max)}</button>`;
+  const tailleBouton = (f, x) => `<button class="small" data-action="calculer-idee" data-id="${esc(f.id)}" data-contenant="${esc(x.c.id)}" data-n="${esc(x.max || 1)}">
+      ${esc(x.c.nom)} · ${x.max === null ? '∞' : t('maxBougies', esc(x.max))}</button>`;
   const carte = (x, faisable) => `<li><div class="grow">
-      <a class="title" href="#/formule/${x.f.id}" style="color:inherit">${x.f.favori ? '★ ' : ''}${esc(x.f.nom)}</a>
+      <a class="title" href="#/formule/${esc(x.f.id)}" style="color:inherit">${x.f.favori ? '★ ' : ''}${esc(x.f.nom)}</a>
       ${pastilles(x.f.parfums)}
       ${faisable && x.tailles.length ? `<div class="actions" style="margin-top:10px">${x.tailles.map(tt => tailleBouton(x.f, tt)).join('')}</div>` : ''}
       ${faisable && x.limites?.length ? `<div class="sub">${t('limitePar', x.limites.map(esc).join(' · '))}</div>` : ''}
       ${!faisable ? `<div class="sub warn">${t('manque', x.manquants.map(esc).join(', '))}</div>` : ''}
-    </div>${!faisable || !x.tailles.length ? `<button class="small" data-action="calculer" data-id="${x.f.id}">${t('calculer')}</button>` : ''}</li>`;
+    </div>${!faisable || !x.tailles.length ? `<button class="small" data-action="calculer" data-id="${esc(x.f.id)}">${t('calculer')}</button>` : ''}</li>`;
 
   app.innerHTML = `<div class="entete-fiche"><a class="btn small" href="#/formules">${t('retour')}</a></div>
     <h2>${t('idees')}</h2>
@@ -1540,7 +1649,7 @@ function vueStock() {
     ${etat.stock.length ? TYPES.filter(ty => etat.stock.some(a => a.type === ty)).map(ty => `
       <h3>${t('types')[ty]} <span class="compte">${etat.stock.filter(a => a.type === ty).length}</span></h3>
       <ul class="list serre">${etat.stock.filter(a => a.type === ty).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map(a => `
-        <li><a class="row" href="#/stock/${a.id}"><div class="grow">
+        <li><a class="row" href="#/stock/${esc(a.id)}"><div class="grow">
           <div class="title">${esc(a.nom)}</div>
           <div class="sub">${prixUnitaireTexte(a) || t('aucunAchat')}</div>
         </div>
@@ -1574,7 +1683,7 @@ function vueArticle(id) {
       ${a.type === 'pot' ? `<label for="s-contenant">${t('potLie')}</label>
         <select id="s-contenant" data-champ="contenant">
           <option value="">${t('aucun')}</option>
-          ${contenantsTries().filter(c => c.genre !== 'moule').map(c => `<option value="${c.id}" ${c.id === a.contenant ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}
+          ${contenantsTries().filter(c => c.genre !== 'moule').map(c => `<option value="${esc(c.id)}" ${c.id === a.contenant ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}
         </select>` : ''}
       <div class="grid2">
         <div><label for="s-quantite">${t('enStock')} (${u})</label>
@@ -1595,7 +1704,7 @@ function vueArticle(id) {
       <div class="actions"><button data-action="ajouter-achat">${t('ajouterAchat')}</button></div>
       <h3>${t('achats')}${coutUnitaire(a) !== null ? ` <span class="muted" style="font-weight:400">· ${t('prixMoyen')} ${prixUnitaireTexte(a)}</span>` : ''}</h3>
       ${a.achats.length ? `<table class="result petit">${[...a.achats].map((x, i) => [x, i]).reverse().map(([x, i]) => `
-        <tr><td>${new Date(x.date).toLocaleDateString(locale())}<span class="pct">${quantiteTexte(nombre(x.quantite), UNITE[a.type])}</span></td>
+        <tr><td>${esc(new Date(x.date).toLocaleDateString(locale()))}<span class="pct">${quantiteTexte(nombre(x.quantite), UNITE[a.type])}</span></td>
           <td class="num">${euros(nombre(x.prix))}${origineTexte(x.origine)} <button class="small" data-action="supprimer-achat" data-i="${i}" aria-label="${t('supprimer')}">${ICONES.croix}</button></td></tr>`).join('')}
       </table>` : `<p class="muted">${t('aucunAchat')}</p>`}
     </div>
@@ -1652,7 +1761,7 @@ function stockDepuisRecettes() {
 function alertesHtml() {
   const liste = enAlerte();
   return liste.length ? `<div class="card rappel compact"><h3>${t('aRacheter')} <span class="compte">${liste.length}</span></h3>
-    <div class="puces">${[...liste].sort((a, b) => a.quantite - b.quantite).map(a => `<a class="puce ${a.quantite > 0 ? '' : 'vide'}" href="#/stock/${a.id}"><strong>${esc(a.nom)}</strong> ${a.quantite > 0 ? quantiteTexte(a.quantite, UNITE[a.type]).replace('pièce(s)', 'p.') : t('epuise')}</a>`).join('')}</div></div>` : '';
+    <div class="puces">${[...liste].sort((a, b) => a.quantite - b.quantite).map(a => `<a class="puce ${a.quantite > 0 ? '' : 'vide'}" href="#/stock/${esc(a.id)}"><strong>${esc(a.nom)}</strong> ${a.quantite > 0 ? quantiteTexte(a.quantite, UNITE[a.type]).replace('pièce(s)', 'p.') : t('epuise')}</a>`).join('')}</div></div>` : '';
 }
 
 // --- Rapport (entrées et sorties) ---
@@ -1679,7 +1788,7 @@ function vueRapport() {
   app.innerHTML = `<h2>${t('rapport')}</h2>
     <p class="muted">${t('rapportAide')}</p>
     <div class="actions" style="margin:0 0 16px;align-items:center">
-      <select data-ui="annee" aria-label="${t('annee')}" style="width:auto">${annees.map(a => `<option ${a === annee ? 'selected' : ''}>${a}</option>`).join('')}</select>
+      <select data-ui="annee" aria-label="${t('annee')}" style="width:auto">${annees.map(a => `<option ${a === annee ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
       <button data-action="exporter-csv">${t('exporterCsv')}</button>
     </div>
     <div class="tuiles">
@@ -1690,7 +1799,7 @@ function vueRapport() {
     ${mois.length ? `<div class="card"><h3 style="margin-top:0">${t('mois')}</h3><table class="result petit moisT">
         <tr><td></td><td class="barres"></td><td class="num muted">${t('entrees')}</td><td class="num muted">${t('sorties')}</td><td class="num muted">${t('solde')}</td></tr>
         ${(() => { const max = Math.max(...mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return Math.max(x.e, x.s); }), 1);
-          return mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return `<tr><td>${nomMois(m)}</td>
+          return mois.map(m => { const x = totaux(liste.filter(v => v.date.startsWith(m))); return `<tr><td>${esc(nomMois(m))}</td>
           <td class="barres"><i class="e" style="width:${x.e / max * 100}%"></i><i class="s" style="width:${x.s / max * 100}%"></i></td>
           <td class="num">${euros(x.e)}</td><td class="num">${euros(x.s)}</td><td class="num">${signe(x.e - x.s)}</td></tr>`; }).join(''); })()}
       </table></div>` : ''}
@@ -1710,9 +1819,9 @@ function vueRapport() {
     </details>
     <div class="card">
       <h3 style="margin-top:0">${t('mouvements')}</h3>
-      ${liste.length ? `<table class="result petit journal">${liste.map((m, k) => `${k === 0 || liste[k - 1].date.slice(0, 7) !== m.date.slice(0, 7) ? `<tr class="mois"><td colspan="2">${nomMois(m.date.slice(0, 7))}</td></tr>` : ''}<tr>
-        <td><span class="jour">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' })}</span>${esc(m.libelle)}<span class="pct">${m.mode ? t('modes')[m.mode] : ''}</span></td>
-        <td class="num">${signe(m.montant)}${origineTexte(m.origine)}${m.manuel ? ` <button class="small" data-action="supprimer-mouvement" data-id="${m.id}" aria-label="${t('supprimer')}">${ICONES.croix}</button>` : ''}</td></tr>`).join('')}
+      ${liste.length ? `<table class="result petit journal">${liste.map((m, k) => `${k === 0 || liste[k - 1].date.slice(0, 7) !== m.date.slice(0, 7) ? `<tr class="mois"><td colspan="2">${esc(nomMois(m.date.slice(0, 7)))}</td></tr>` : ''}<tr>
+        <td><span class="jour">${esc(new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' }))}</span>${esc(m.libelle)}<span class="pct">${m.mode && t('modes')[m.mode] ? t('modes')[m.mode] : ''}</span></td>
+        <td class="num">${signe(m.montant)}${origineTexte(m.origine)}${m.manuel ? ` <button class="small" data-action="supprimer-mouvement" data-id="${esc(m.id)}" aria-label="${t('supprimer')}">${ICONES.croix}</button>` : ''}</td></tr>`).join('')}
       </table>` : `<p class="muted">${t('aucunMouvement')}</p>`}
     </div>`;
 }
@@ -1726,7 +1835,7 @@ function fenetreVente(p) {
   const prix = p.prixVente === '' ? '' : String(p.prixVente).replace('.', locale() === 'fr-FR' ? ',' : '.');
   fond.innerHTML = `<div class="card fenetre">
     <h3 style="margin-top:0">${t('venteTitre', esc(p.nom))}</h3>
-    <label for="v-n">${t('quantiteVendue')} <span class="muted" style="font-weight:500">· ${t('enStockN', p.quantite)}</span></label>
+    <label for="v-n">${t('quantiteVendue')} <span class="muted" style="font-weight:500">· ${t('enStockN', esc(p.quantite))}</span></label>
     <div class="stepper">
       <button data-v="moins" aria-label="−1">−</button>
       <input id="v-n" inputmode="numeric" value="1">
@@ -1824,7 +1933,7 @@ function vueReglages() {
       <h3 style="margin-top:0">${t('sauvegarde')}</h3>
       <p>${t('sauvegardeTexte')}</p>
       <p class="muted">${t('chargerAide')}</p>
-      <p class="muted">${t('derniereSauvegarde')} : ${d} · ${t('compte', etat.formules.length, etat.contenants.length)}</p>
+      <p class="muted">${t('derniereSauvegarde')} : ${esc(d)} · ${t('compte', etat.formules.length, etat.contenants.length)}</p>
       <div class="actions">
         <button class="primary" data-action="exporter">${t('sauvegarderDonnees')}</button>
         <button data-action="importer">${t('restaurer')}</button>
@@ -1845,7 +1954,7 @@ function vueVersions() {
     <h2>${t('nouveautes')}</h2>
     ${VERSIONS.map(x => `<div class="card">
       <h3 style="margin-top:0">V${esc(x.v)} · ${esc(x.titre)}</h3>
-      <p class="muted">${date(x.date)}</p>
+      <p class="muted">${esc(date(x.date))}</p>
       <ul>${x.details.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
     </div>`).join('')}`;
 }
@@ -1930,16 +2039,24 @@ function importer(ev) {
   lecteur.onload = async () => {
     try {
       const donnees = JSON.parse(lecteur.result);
-      if (!Array.isArray(donnees.formules) || !Array.isArray(donnees.contenants)) throw new Error('format');
+      if (!donnees || typeof donnees !== 'object' || Array.isArray(donnees) || !Array.isArray(donnees.formules) || !Array.isArray(donnees.contenants)) throw new Error('format');
+      if ((donnees.stock !== undefined && !Array.isArray(donnees.stock))
+        || (donnees.produits !== undefined && !Array.isArray(donnees.produits))
+        || (donnees.mouvements !== undefined && !Array.isArray(donnees.mouvements))
+        || (donnees.reglages !== undefined && (!donnees.reglages || typeof donnees.reglages !== 'object' || Array.isArray(donnees.reglages)))) throw new Error('format');
       if (!confirm(t('confirmerRestauration', donnees.formules.length, donnees.contenants.length))) return;
-      await photos('readwrite', s => s.clear());
-      for (const [id, photo] of Object.entries(donnees.photos || {})) await ecrirePhoto(id, photo);
+      const photosBrutes = donnees.photos && typeof donnees.photos === 'object' && !Array.isArray(donnees.photos) ? donnees.photos : {};
       delete donnees.photos;
       // La langue choisie sur cet appareil reste celle en cours.
       const langue = etat.reglages.langue;
-      etat = depuisDonnees(donnees);
-      etat.reglages.langue = langue;
-      etat.ui = {};
+      const nouvelEtat = depuisDonnees(donnees);
+      nouvelEtat.reglages.langue = langue;
+      nouvelEtat.ui = {};
+      await photos('readwrite', s => s.clear());
+      for (const [id, photo] of Object.entries(photosBrutes)) {
+        if (ID_SUR.test(id) && typeof photo === 'string' && photo.startsWith('data:image/')) await ecrirePhoto(id, photo);
+      }
+      etat = nouvelEtat;
       enregistrer();
       toast(t('sauvegardeRestauree'));
       aller('#/calcul');
@@ -1960,24 +2077,24 @@ function etapesFabrication(f, lignes) {
   const r = calculer(f, poidsTotal);
   const couches = (f.couches || []).filter(c => c.nom || c.pct);
   const liste = items => `<table class="result petit">${items.map(([nom, g]) => `<tr><td>${nom}</td><td class="num">${grammes(g)}</td></tr>`).join('')}</table>`;
-  const etapes = [{ titre: t('etPot', tp.pot) }];
+  const etapes = [{ titre: t('etPot', esc(tp.pot)) }];
   etapes.push({
     titre: t('etPeserCire'),
     detail: couches.length
       ? liste(couches.map(c => [esc(c.nom), partCire(f, poidsTotal * nombre(c.pct) / 100)]))
       : liste([[esc(f.cire || t('cire')), r.cire]]),
   });
-  etapes.push({ titre: t('etFondre', tp.fonte) });
+  etapes.push({ titre: t('etFondre', esc(tp.fonte)) });
   if (f.design || couches.length || r.colorants.length) etapes.push({
-    titre: t('etCouleur', tp.couleur),
+    titre: t('etCouleur', esc(tp.couleur)),
     detail: (r.colorants.length ? liste(r.colorants.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g])) : '')
       + (f.design ? `<p class="muted">${esc(f.design)}</p>` : ''),
   });
   etapes.push({ titre: t('etPeserParfum'), detail: liste([...r.lignes.map(l => [`${esc(l.nom)} <span class="pct">${pourcent(l.pct)}</span>`, l.g]), [`<strong>${t('total')}</strong>`, r.parfum]]) + detailParTaille(f, lignes) });
   if (couches.length > 1) etapes.push({ titre: t('etRepartir'), detail: liste(couches.map(c => [esc(c.nom), r.parfum * nombre(c.pct) / 100])) });
-  etapes.push({ titre: t('etParfum', tp.parfum) });
+  etapes.push({ titre: t('etParfum', esc(tp.parfum)) });
   etapes.push({
-    titre: t('etCouler', tp.coulage),
+    titre: t('etCouler', esc(tp.coulage)),
     detail: `<p class="muted">${t('etCoulerDetail')}</p>` + liste(lignes.map(l => [`${l.n} × ${esc(nomLigne(l))}`, l.p])),
   });
   (f.etapes || '').split('\n').map(e => e.trim()).filter(Boolean).forEach(e => etapes.push({ titre: esc(e) }));
@@ -2364,7 +2481,9 @@ app.addEventListener('input', ev => {
     enregistrer();
   } else if (el.dataset.reglage) {
     const cle = el.dataset.reglage;
-    etat.reglages[cle] = cle === 'langue' || cle === 'devise' ? el.value : nombre(el.value);
+    if (cle === 'langue') etat.reglages.langue = LANGUES.includes(el.value) ? el.value : etat.reglages.langue;
+    else if (cle === 'devise') etat.reglages.devise = DEVISES.includes(el.value) ? el.value : etat.reglages.devise;
+    else etat.reglages[cle] = nombre(el.value);
     enregistrer();
     if (cle === 'langue' || cle === 'devise') route();
   } else if (el.dataset.ligne === 'parfums') {

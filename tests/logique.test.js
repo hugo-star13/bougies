@@ -135,3 +135,73 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('sécurité : les températures avec balises HTML sont échappées en fabrication et en fournée', () => {
+  const d = donneesV219();
+  d.formules[0].temperatures = {
+    pot: '<b data-xss-marker="temp-pot">40</b>',
+    fonte: '<b data-xss-marker="temp-fonte">70</b>',
+    couleur: '<b data-xss-marker="temp-couleur">65</b>',
+    parfum: '<b data-xss-marker="temp-parfum">60</b>',
+    coulage: '<b data-xss-marker="temp-coulage">55</b>',
+  };
+  const app = chargerApp(d);
+  const solo = app.lire("etapesFabrication(formuleParId('r1'), [{ contenant: 'c1', p: 150, n: 2 }]).etapes.map(e => e.titre).join('\\n')");
+  assert.doesNotMatch(solo, /<b data-xss-marker=/);
+  for (const cle of ['temp-pot', 'temp-fonte', 'temp-couleur', 'temp-parfum', 'temp-coulage']) {
+    assert.ok(solo.includes(`&lt;b data-xss-marker=&quot;${cle}&quot;&gt;`), cle);
+  }
+  const fournee = app.lire("etapesFournee(lotsDe({ formule: 'r1', lignes: [{ contenant: 'c1', n: 2 }], autres: [{ formule: 'r2', lignes: [{ contenant: 'c1', n: 2 }] }] })).map(e => e.titre).join('\\n')");
+  assert.doesNotMatch(fournee, /<b data-xss-marker=/);
+  for (const cle of ['temp-pot', 'temp-fonte', 'temp-couleur', 'temp-parfum', 'temp-coulage']) {
+    assert.ok(fournee.includes(`&lt;b data-xss-marker=&quot;${cle}&quot;&gt;`), cle);
+  }
+});
+
+test('sécurité : depuisDonnees normalise les identifiants, réglages et nombres d’une sauvegarde', () => {
+  const brut = donneesV219();
+  brut.formules[0].id = 'r1" data-xss-marker="backup-id';
+  brut.formules[0].photos = ['ok_1', 'bad" onclick="x'];
+  brut.produits[0].formule = 'r1" data-xss-marker="backup-id';
+  brut.produits[0].quantite = '<b>6</b>';
+  brut.produits[0].entrees[0].n = 'bad';
+  brut.reglages.devise = '<i data-xss-marker="devise">CHF</i>';
+  brut.reglages.langue = 'de';
+  brut.reglages.densite = 'NaN';
+  brut.reglages.dosageDefaut = '<i>8</i>';
+  const app = chargerApp(brut);
+  const e = app.lire('etat');
+  assert.match(e.formules[0].id, /^[A-Za-z0-9_-]+$/);
+  assert.equal(e.produits[0].formule, e.formules[0].id);
+  assert.deepEqual([...e.formules[0].photos], ['ok_1']);
+  assert.equal(e.produits[0].quantite, 0);
+  assert.equal(e.produits[0].entrees[0].n, 0);
+  assert.equal(e.reglages.devise, 'CHF');
+  assert.ok(['fr', 'en'].includes(e.reglages.langue));
+  assert.equal(e.reglages.densite, 0.9);
+  assert.equal(e.reglages.dosageDefaut, 8);
+});
+
+test('sécurité : vueFormules, vueBougie et vueFacture échappent les identifiants et la devise', () => {
+  const app = chargerApp(donneesV219());
+  app.lire(`
+    etat.formules[0].id = 'r1" data-xss-marker="backup-id';
+    etat.formules[0].photos = ['ph" data-xss-marker="photo-id'];
+    etat.stock[0].id = 's1" data-xss-marker="stock-id';
+    etat.reglages.devise = '<i data-xss-marker="devise">CHF</i>';
+  `);
+  app.lire('vueFormules()');
+  assert.doesNotMatch(app.elements.app.innerHTML, /" data-xss-marker="backup-id/);
+  assert.doesNotMatch(app.elements.app.innerHTML, /" data-xss-marker="photo-id/);
+  app.lire("vueBougie('p1')");
+  assert.doesNotMatch(app.elements.app.innerHTML, /<i data-xss-marker="devise">/);
+  assert.ok(app.elements.app.innerHTML.includes('&lt;i data-xss-marker=&quot;devise&quot;&gt;CHF&lt;/i&gt;'));
+  app.lire(`
+    facture = { etape: 'verif', apercus: [], texte: [], fournisseur: '', date: '2026-12-01', devise: 'CHF',
+      taux: '', tauxNote: '', total: 0, frais: 0, choixFrais: 'repartir',
+      lignes: [{ inclure: true, description: 'Cire', detail: '', type: 'cire', cible: '', nom: 'Cire', quantite: 100, prix: 10 }] };
+    vueFacture();
+  `);
+  assert.doesNotMatch(app.elements.app.innerHTML, /" data-xss-marker="stock-id/);
+});
+
