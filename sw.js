@@ -2,36 +2,51 @@
 // copie locale si l'iPad n'a pas internet.
 const CACHE = 'bougies-v23';
 const FICHIERS = [
-  './', 'index.html', 'style.css', 'app.js', 'versions.js', 'facture.js', 'manifest.webmanifest',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  'fonts/nunito.woff2', 'fonts/dm-serif-display.woff2',
+  './',
+  'index.html',
+  'style.css',
+  'app.js',
+  'versions.js',
+  'facture.js',
+  'manifest.webmanifest',
+  'icons/icon-180.png',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'fonts/nunito.woff2',
+  'fonts/dm-serif-display.woff2',
 ];
 
-self.addEventListener('install', ev => {
-  ev.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
-});
-
-self.addEventListener('activate', ev => {
+self.addEventListener('install', (ev) => {
   ev.waitUntil(
-    caches.keys()
-      .then(cles => Promise.all(cles.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
+    caches
+      .open(CACHE)
+      .then((c) => c.addAll(FICHIERS))
+      .then(() => self.skipWaiting()),
   );
 });
 
-self.addEventListener('fetch', ev => {
+self.addEventListener('activate', (ev) => {
+  ev.waitUntil(
+    caches
+      .keys()
+      .then((cles) => Promise.all(cles.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (ev) => {
   if (ev.request.method !== 'GET') return;
   // no-cache : on redemande toujours au serveur, sinon le navigateur ressert
   // une ancienne version gardée jusqu'à 10 minutes par GitHub Pages.
   ev.respondWith(
     fetch(ev.request.url, { cache: 'no-cache' })
-      .then(rep => {
+      .then((rep) => {
         // Une page d'erreur (404, 503…) ne remplace jamais la bonne copie gardée pour le hors-ligne.
-        if (!rep.ok) return caches.match(ev.request, { ignoreSearch: true }).then(c => c || rep);
+        if (!rep.ok) return caches.match(ev.request, { ignoreSearch: true }).then((c) => c || rep);
         const copie = rep.clone();
-        caches.open(CACHE).then(c => c.put(ev.request, copie));
+        caches.open(CACHE).then((c) => c.put(ev.request, copie));
         return rep;
       })
-      .catch(() => caches.match(ev.request, { ignoreSearch: true }))
+      .catch(() => caches.match(ev.request, { ignoreSearch: true })),
   );
 });
