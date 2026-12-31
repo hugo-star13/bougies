@@ -448,6 +448,27 @@ h4.titre-lot { margin: 14px 0 2px; font-size: 16px; font-weight: 800; }
 .par-taille .taille { margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--accent-soft); }
 .par-taille h5 { margin: 6px 0 2px; font-size: 16px; font-weight: 600; }
 .par-taille h5 strong { font-weight: 800; }
+
+/* Validation de formulaire, alerte cire et bandeau de quarantaine */
+.champ-erreur { color: var(--danger); font-size: 14px; font-weight: 700; margin: 5px 0 0; line-height: 1.35; }
+.champ-erreur:empty { display: none; }
+input.invalide, select.invalide, textarea.invalide { border-color: var(--danger); }
+input.invalide:focus, select.invalide:focus, textarea.invalide:focus { outline-color: var(--danger); }
+.grid2:has(.champ-erreur:not(:empty)) { align-items: start; }
+
+.alerte-cire {
+  background: var(--rose); border: 1px solid var(--rose-ligne);
+  border-radius: var(--radius-sm); padding: 12px 14px; margin: 10px 0 14px;
+}
+.alerte-cire p { margin: 0 0 10px; color: var(--rose-ink); }
+.alerte-cire .actions { margin-top: 0; }
+
+.bandeau-quarantaine { position: relative; }
+.entete-quarantaine { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.bandeau-quarantaine p { margin: 0; }
+.bandeau-quarantaine .actions { margin-top: 14px; }
+.bandeau-quarantaine button.danger { background: var(--card); border-color: var(--rose-ligne); }
+button.retirer-quarantaine { width: 40px; min-height: 40px; padding: 0; border-color: transparent; background: none; color: var(--rose-ink); }
 .par-taille h5 .pct { color: var(--muted); font-weight: 400; margin-left: 4px; }
 .par-taille table.result td { padding: 5px 4px; font-size: 16px; }
 .par-taille table.result tr.sous td:first-child { padding-left: 18px; color: var(--muted); }

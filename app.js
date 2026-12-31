@@ -146,6 +146,24 @@ const TEXTES = {
     aucuneIdee: 'Aucune recette n’est faisable avec le stock actuel.',
     ideesSansStock: 'Ajoutez d’abord vos senteurs dans le Stock pour voir les idées.',
     ideesSansContenant: 'Ajoutez vos contenants pour voir combien de bougies sont possibles.',
+    errNomContenant: 'Indiquez un nom pour le contenant.',
+    errPoidsPositif: 'Indiquez un poids strictement supérieur à 0.',
+    errVolumePositif: 'Indiquez une contenance strictement supérieure à 0.',
+    errNomFormule: 'Indiquez un nom pour la formule.',
+    errDosageBornes: 'Le dosage de parfum doit être compris entre 0 % et moins de 100 %.',
+    errPctPositif: 'Les pourcentages doivent être des nombres positifs ou nuls.',
+    errTotalDosageColorants: 'Le total parfum + colorants doit rester inférieur à 100 % pour laisser de la cire.',
+    alerteCireInvalide: 'Impossible de lancer la fabrication : le poids de cire calculé est nul ou négatif. Corrigez la formule avant de continuer.',
+    modifierFormule: 'Modifier la formule',
+    fabricationBloquee: 'Fabrication bloquée : vérifiez le poids de cire de la formule.',
+    quarantaineTitre: 'Données locales illisibles',
+    quarantaineTexte: 'Les données enregistrées sur cet appareil semblent endommagées. Une copie brute a été mise en quarantaine et les sauvegardes automatiques sont suspendues pour éviter toute perte.',
+    quarantaineTelecharger: 'Télécharger les données brutes',
+    quarantaineRestaurer: 'Restaurer une sauvegarde',
+    quarantaineReinitialiser: 'Repartir à zéro',
+    quarantaineConfirmerReset: 'Effacer les données endommagées et repartir avec une application vide ?',
+    quarantaineReinitialisee: 'Application réinitialisée',
+    quarantaineTelechargee: 'Copie brute téléchargée',
   },
   en: {
     navCalcul: 'Calculate', navFormules: 'Recipes', navContenants: 'Jars', navReglages: 'Settings',
@@ -290,6 +308,24 @@ const TEXTES = {
     aucuneIdee: 'No recipe can be made with the current stock.',
     ideesSansStock: 'Add your scents to the Stock first to see ideas.',
     ideesSansContenant: 'Add your containers to see how many candles are possible.',
+    errNomContenant: 'Enter a name for the jar.',
+    errPoidsPositif: 'Enter a weight strictly greater than 0.',
+    errVolumePositif: 'Enter a capacity strictly greater than 0.',
+    errNomFormule: 'Enter a name for the recipe.',
+    errDosageBornes: 'Scent percentage must be at least 0% and below 100%.',
+    errPctPositif: 'Percentages must be zero or positive numbers.',
+    errTotalDosageColorants: 'Total scent + dyes must stay below 100% so wax weight remains positive.',
+    alerteCireInvalide: 'Cannot start making: calculated wax weight is zero or negative. Fix the recipe before continuing.',
+    modifierFormule: 'Edit recipe',
+    fabricationBloquee: 'Making blocked: check the recipe wax weight.',
+    quarantaineTitre: 'Unreadable local data',
+    quarantaineTexte: 'The data saved on this device appears corrupted. A raw copy has been quarantined and automatic saves are paused to prevent data loss.',
+    quarantaineTelecharger: 'Download raw data',
+    quarantaineRestaurer: 'Restore a backup',
+    quarantaineReinitialiser: 'Start fresh',
+    quarantaineConfirmerReset: 'Clear the corrupted data and start with an empty app?',
+    quarantaineReinitialisee: 'App reset complete',
+    quarantaineTelechargee: 'Raw copy downloaded',
   },
 };
 
@@ -303,7 +339,10 @@ function t(cle, ...args) {
 // ---------- Données ----------
 
 const CLE = 'bougies-donnees-v1';
+const CLE_QUARANTAINE = 'bougies-donnees-v1-quarantine';
 const RAPPEL_SAUVEGARDE_JOURS = 14;
+let quarantaine = null;
+let bandeauQuarantaineMasque = false;
 
 function etatVide() {
   return {
@@ -362,10 +401,23 @@ function depuisDonnees(donnees) {
 }
 
 function charger() {
+  const brut = localStorage.getItem(CLE);
+  if (!brut) {
+    quarantaine = null;
+    return etatVide();
+  }
   try {
-    const brut = localStorage.getItem(CLE);
-    return brut ? depuisDonnees(JSON.parse(brut)) : etatVide();
+    const donnees = JSON.parse(brut);
+    if (!donnees || typeof donnees !== 'object' || Array.isArray(donnees)) throw new Error('format');
+    quarantaine = null;
+    return depuisDonnees(donnees);
   } catch (e) {
+    const date = new Date().toISOString();
+    quarantaine = { brut, date };
+    bandeauQuarantaineMasque = false;
+    try {
+      localStorage.setItem(CLE_QUARANTAINE, JSON.stringify({ date, raw: brut }));
+    } catch (_) { /* stockage plein ou indisponible */ }
     return etatVide();
   }
 }
@@ -373,6 +425,7 @@ function charger() {
 let etat = charger();
 
 function enregistrer() {
+  if (quarantaine) return;
   try {
     localStorage.setItem(CLE, JSON.stringify(etat));
   } catch (e) {
@@ -465,6 +518,130 @@ function afficherPhotos() {
 function nombre(v) {
   const n = parseFloat(String(v ?? '').replace(',', '.').replace(/\s/g, ''));
   return Number.isFinite(n) ? n : 0;
+}
+
+// Parse un nombre de façon stricte : null si vide, NaN si non numérique, sinon Number fini.
+function lireNombreStrict(v) {
+  const s = String(v ?? '').trim().replace(',', '.').replace(/\s/g, '');
+  if (s === '') return null;
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s)) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function validerContenant(c) {
+  const erreurs = {};
+  if (!String(c.nom ?? '').trim()) erreurs.nom = t('errNomContenant');
+  const vRaw = String(c.volume ?? '').trim();
+  if (vRaw !== '') {
+    const v = lireNombreStrict(vRaw);
+    if (!Number.isFinite(v) || v <= 0) erreurs.volume = t('errVolumePositif');
+  }
+  const p = lireNombreStrict(c.poids);
+  if (p === null || !Number.isFinite(p) || p <= 0) erreurs.poids = t('errPoidsPositif');
+  return { valide: Object.keys(erreurs).length === 0, erreurs };
+}
+
+function validerFormule(f) {
+  const erreurs = {};
+  if (!String(f.nom ?? '').trim()) erreurs.nom = t('errNomFormule');
+  const dRaw = String(f.dosage ?? '').trim();
+  const d = dRaw === '' ? 0 : lireNombreStrict(dRaw);
+  if (!Number.isFinite(d) || d < 0 || d >= 100) erreurs.dosage = t('errDosageBornes');
+  const parfumsIdx = [];
+  (f.parfums || []).forEach((l, i) => {
+    const s = String(l.pct ?? '').trim();
+    if (s === '') return;
+    const v = lireNombreStrict(s);
+    if (!Number.isFinite(v) || v < 0) parfumsIdx.push(i);
+  });
+  if (parfumsIdx.length) {
+    erreurs.parfums = t('errPctPositif');
+    erreurs.parfumsIdx = parfumsIdx;
+  }
+  const colorantsIdx = [];
+  let sommeColorants = 0;
+  (f.colorants || []).forEach((l, i) => {
+    const s = String(l.pct ?? '').trim();
+    if (s === '') return;
+    const v = lireNombreStrict(s);
+    if (!Number.isFinite(v) || v < 0) colorantsIdx.push(i);
+    else sommeColorants += v;
+  });
+  if (colorantsIdx.length) {
+    erreurs.colorants = t('errPctPositif');
+    erreurs.colorantsIdx = colorantsIdx;
+  } else if (Number.isFinite(d) && d >= 0 && d < 100 && d + sommeColorants >= 100) {
+    erreurs.colorants = t('errTotalDosageColorants');
+    erreurs.totalTropGrand = true;
+  }
+  return { valide: Object.keys(erreurs).length === 0, erreurs };
+}
+
+function afficherErreurChamp(inputEl, errEl, message) {
+  if (errEl) errEl.textContent = message || '';
+  if (inputEl) {
+    inputEl.classList.toggle('invalide', !!message);
+    if (message) inputEl.setAttribute('aria-invalid', 'true');
+    else inputEl.removeAttribute('aria-invalid');
+  }
+}
+
+function appliquerErreursContenant(erreurs, focusPremier = false) {
+  const champs = [
+    ['nom', document.getElementById('k-nom'), document.getElementById('err-k-nom')],
+    ['volume', document.getElementById('k-volume'), document.getElementById('err-k-volume')],
+    ['poids', document.getElementById('k-poids'), document.getElementById('err-k-poids')],
+  ];
+  let premier = null;
+  champs.forEach(([cle, inputEl, errEl]) => {
+    const msg = erreurs[cle] || '';
+    afficherErreurChamp(inputEl, errEl, msg);
+    if (msg && !premier) premier = inputEl;
+  });
+  if (focusPremier && premier) premier.focus();
+}
+
+function appliquerErreursFormule(erreurs, focusPremier = false) {
+  const nomEl = document.getElementById('f-nom');
+  const dosageEl = document.getElementById('f-dosage');
+  afficherErreurChamp(nomEl, document.getElementById('err-f-nom'), erreurs.nom);
+  afficherErreurChamp(dosageEl, document.getElementById('err-f-dosage'), erreurs.dosage);
+  const errParfums = document.getElementById('err-f-parfums');
+  if (errParfums) errParfums.textContent = erreurs.parfums || '';
+  const parfumsSet = new Set(erreurs.parfumsIdx || []);
+  let premierParfum = null;
+  app.querySelectorAll('[data-ligne="parfums"][data-champ="pct"]').forEach(el => {
+    const bad = parfumsSet.has(Number(el.dataset.i));
+    el.classList.toggle('invalide', bad);
+    if (bad) { el.setAttribute('aria-invalid', 'true'); if (!premierParfum) premierParfum = el; }
+    else el.removeAttribute('aria-invalid');
+  });
+  const errColorants = document.getElementById('err-f-colorants');
+  if (errColorants) errColorants.textContent = erreurs.colorants || '';
+  const colorantsSet = new Set(erreurs.colorantsIdx || []);
+  let premierColorant = null;
+  app.querySelectorAll('[data-ligne="colorants"][data-champ="pct"]').forEach(el => {
+    const bad = colorantsSet.has(Number(el.dataset.i)) || !!erreurs.totalTropGrand;
+    el.classList.toggle('invalide', bad);
+    if (bad) { el.setAttribute('aria-invalid', 'true'); if (!premierColorant) premierColorant = el; }
+    else el.removeAttribute('aria-invalid');
+  });
+  if (erreurs.totalTropGrand && dosageEl) {
+    dosageEl.classList.add('invalide');
+    dosageEl.setAttribute('aria-invalid', 'true');
+  }
+  if (focusPremier) {
+    const premier = (erreurs.nom && nomEl) || (erreurs.dosage && dosageEl) || premierParfum || premierColorant || (erreurs.totalTropGrand && dosageEl);
+    if (premier) premier.focus();
+  }
+}
+
+function verifierFabrication(src) {
+  const lots = lotsDe(src);
+  if (!lots.length) return { valide: false, invalides: [] };
+  const invalides = lots.filter(x => x.poids <= 0 || calculer(x.f, x.poids).cire <= 0);
+  return { valide: invalides.length === 0, invalides };
 }
 
 function locale() {
@@ -713,6 +890,33 @@ function traduireEntete() {
   document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
 }
 
+function bandeauQuarantaineHtml() {
+  return `<div class="entete-quarantaine">
+      <strong class="warn">${t('quarantaineTitre')}</strong>
+      <button class="retirer-quarantaine" data-action="fermer-quarantaine" aria-label="${t('fermer')}">${ICONES.croix}</button>
+    </div>
+    <p>${t('quarantaineTexte')}</p>
+    <div class="actions">
+      <button class="small" data-action="telecharger-quarantaine">${t('quarantaineTelecharger')}</button>
+      <button class="small primary" data-action="importer-quarantaine">${t('quarantaineRestaurer')}</button>
+      <button class="small danger" data-action="reinitialiser-quarantaine">${t('quarantaineReinitialiser')}</button>
+      <input type="file" id="fichier-import-quarantaine" accept=".json,application/json" hidden>
+    </div>`;
+}
+
+function afficherBandeauQuarantaine() {
+  const existant = document.getElementById('bandeau-quarantaine');
+  if (existant && existant.remove) existant.remove();
+  if (!quarantaine || bandeauQuarantaineMasque) return;
+  const el = document.createElement('section');
+  el.id = 'bandeau-quarantaine';
+  el.className = 'card rappel bandeau-quarantaine';
+  el.setAttribute('role', 'alert');
+  el.innerHTML = bandeauQuarantaineHtml();
+  if (typeof app.insertBefore === 'function') app.insertBefore(el, app.firstChild || null);
+  else app.innerHTML = `<section id="bandeau-quarantaine" class="card rappel bandeau-quarantaine" role="alert">${el.innerHTML}</section>` + app.innerHTML;
+}
+
 function route() {
   traduireEntete();
   const [page, id, mode] = location.hash.replace(/^#\/?/, '').split('/');
@@ -725,22 +929,23 @@ function route() {
   window.scrollTo(0, 0);
   majBadge();
   switch (page) {
-    case 'formules': return vueFormules();
-    case 'idees': return vueIdees();
-    case 'formule': return mode === 'modifier' || !formuleParId(id) ? vueFormule(id) : vueFiche(id);
-    case 'contenants': return vueContenants();
-    case 'contenant': return vueContenant(id);
-    case 'stock': return id ? vueArticle(id) : vueStock();
-    case 'facture': return vueFacture();
+    case 'formules': vueFormules(); break;
+    case 'idees': vueIdees(); break;
+    case 'formule': (mode === 'modifier' || !formuleParId(id) ? vueFormule(id) : vueFiche(id)); break;
+    case 'contenants': vueContenants(); break;
+    case 'contenant': vueContenant(id); break;
+    case 'stock': (id ? vueArticle(id) : vueStock()); break;
+    case 'facture': vueFacture(); break;
     case 'alertes': return aller('#/stock');
-    case 'rapport': return vueRapport();
-    case 'bougies': return vueBougies();
-    case 'bougie': return vueBougie(id);
-    case 'reglages': return vueReglages();
-    case 'versions': return vueVersions();
-    case 'fabrication': return vueFabrication();
-    default: return vueCalcul();
+    case 'rapport': vueRapport(); break;
+    case 'bougies': vueBougies(); break;
+    case 'bougie': vueBougie(id); break;
+    case 'reglages': vueReglages(); break;
+    case 'versions': vueVersions(); break;
+    case 'fabrication': vueFabrication(); break;
+    default: vueCalcul(); break;
   }
+  afficherBandeauQuarantaine();
 }
 
 function aller(hash) {
@@ -876,11 +1081,20 @@ function afficherFournee(zone, lots) {
   zone.classList.toggle('colle', lots.length <= 3);
   const total = lots.reduce((s, x) => s + x.poids, 0), nb = lots.reduce((s, x) => s + x.nb, 0);
   const cires = {};
-  lots.forEach(x => { const r = calculer(x.f, x.poids); const nom = x.f.cire || t('cire'); cires[nom] = (cires[nom] || 0) + r.cire; });
+  const invalides = [];
+  lots.forEach(x => {
+    const r = calculer(x.f, x.poids);
+    const nom = x.f.cire || t('cire');
+    cires[nom] = (cires[nom] || 0) + r.cire;
+    if (x.poids <= 0 || r.cire <= 0) invalides.push(x);
+  });
+  const alerte = invalides.length ? `<div class="alerte-cire" role="alert"><p class="warn">${t('alerteCireInvalide')}</p>
+    <div class="actions">${invalides.map(x => `<a class="btn small" href="#/formule/${x.f.id}/modifier">${t('modifier')} : ${esc(x.f.nom)}</a>`).join('')}</div></div>` : '';
   zone.innerHTML = `<p class="surtitre">${t('aPeser')}</p>
     <h3 class="titre-resultat">${t('fourneeDe', lots.length)}<span>${t('bougies', nb)} · ${grammes(total)}</span></h3>
     ${recapFournee(lots)}
-    <button class="primary" data-action="fabriquer" style="width:100%;margin:4px 0 14px">${t('fabriquer')}</button>
+    ${alerte}
+    <button class="primary" data-action="fabriquer" style="width:100%;margin:4px 0 14px"${invalides.length ? ' disabled' : ''}>${t('fabriquer')}</button>
     <table class="result pesee">${Object.entries(cires).map(([nom, g]) => `<tr class="fort"><td>${esc(nom)}<span class="pct">${t('fondreEnUneFois')}</span></td><td class="num">${grammes(g)}</td></tr>`).join('')}</table>
     ${lots.map(x => { const r = calculer(x.f, x.poids); return `<div class="bloc-lot"><h4>${pastilleLot(x)} ${esc(x.f.nom)} <span class="pct">${x.lignes.map(l => `${l.n} × ${esc(nomLigne(l))}`).join(', ')}</span></h4>
       <table class="result pesee">
@@ -983,6 +1197,7 @@ function afficherResultat() {
   if (!poidsTotal) { zone.innerHTML = `<p class="muted">${t('indiquerPoids')}</p>`; if (zoneNotes) zoneNotes.innerHTML = ''; return; }
 
   const r = calculer(f, poidsTotal);
+  const cireInvalide = poidsTotal <= 0 || r.cire <= 0;
   const couches = (f.couches || []).filter(c => c.nom || c.pct);
   const meches = [...new Set(lignes.map(l => contenantParId(l.contenant)?.meche).filter(Boolean))];
   const plusieursPots = lignes.length > 1 || nbBougies > 1;
@@ -991,6 +1206,7 @@ function afficherResultat() {
     <p class="surtitre">${t('aPeser')}</p>
     <h3 class="titre-resultat">${esc(f.nom)}<span>${t('bougies', nbBougies)} · ${grammes(poidsTotal)}</span></h3>
     ${Math.abs(r.sommeMelange - 100) > 0.05 ? `<p class="warn">${t('melangeFaux', pourcent(r.sommeMelange).replace(' %', ''))}</p>` : ''}
+    ${cireInvalide ? `<div class="alerte-cire" role="alert"><p class="warn">${t('alerteCireInvalide')}</p><a class="btn small" href="#/formule/${f.id}/modifier">${t('modifierFormule')}</a></div>` : ''}
     <table class="result pesee">
       <tr class="fort"><td>${esc(f.cire || t('cire'))}</td><td class="num">${grammes(r.cire)}</td></tr>
       <tr class="fort"><td>${t('parfumTotal')}<span class="pct">${pourcent(nombre(f.dosage))} ${t('duPoidsTotal')}</span></td><td class="num">${grammes(r.parfum)}</td></tr>
@@ -998,7 +1214,7 @@ function afficherResultat() {
       ${r.colorants.map(l => `<tr><td>${esc(l.nom)}<span class="pct">${pourcent(l.pct)} ${t('duPoidsTotal')}</span></td><td class="num">${grammes(l.g)}</td></tr>`).join('')}
       <tr class="total"><td>${t('total')}</td><td class="num">${grammes(poidsTotal)}</td></tr>
     </table>
-    <button class="primary large" data-action="fabriquer">${t('fabriquer')}</button>
+    <button class="primary large" data-action="fabriquer"${cireInvalide ? ' disabled' : ''}>${t('fabriquer')}</button>
     ${couches.length ? `<h3>${t('couches')}</h3><table class="result petit">
       ${couches.map(c => {
         const p = poidsTotal * nombre(c.pct) / 100;
@@ -1190,33 +1406,43 @@ function vueFormule(id) {
   }
   const f = brouillon;
   const somme = f.parfums.reduce((s, l) => s + nombre(l.pct), 0);
+  const sommeCouches = f.couches.reduce((s, l) => s + nombre(l.pct), 0);
+  const aParfums = f.parfums.length > 0;
+  const aCouches = f.couches.length > 0;
   app.innerHTML = `
     <h2>${f.estNouvelle ? t('nouvelleFormule') : esc(f.nom)}</h2>
     <div class="card">
       <label for="f-nom">${t('nom')}</label>
-      <input id="f-nom" data-champ="nom" value="${esc(f.nom)}" placeholder="${t('exNomFormule')}">
+      <input id="f-nom" data-champ="nom" value="${esc(f.nom)}" placeholder="${t('exNomFormule')}" aria-describedby="err-f-nom">
+      <p class="champ-erreur" id="err-f-nom" role="alert"></p>
       <div class="grid2">
         <div><label for="f-cire">${t('typeCire')}</label>
           ${menuNoms('cire', f.cire, 'id="f-cire" data-champ="cire"')}</div>
         <div><label for="f-dosage">${t('dosage')}</label>
-          <input id="f-dosage" data-champ="dosage" inputmode="decimal" value="${esc(f.dosage)}" placeholder="8"></div>
+          <input id="f-dosage" data-champ="dosage" inputmode="decimal" value="${esc(f.dosage)}" placeholder="8" aria-describedby="err-f-dosage">
+          <p class="champ-erreur" id="err-f-dosage" role="alert"></p></div>
       </div>
     </div>
     <div class="card lines">
       <h3 style="margin-top:0">${t('melange')}</h3>
       <p class="muted">${t('melangeAide')}</p>
       ${lignesHtml('parfums', f.parfums, t('nom'))}
+      <p class="champ-erreur" id="err-f-parfums" role="alert"></p>
       <div class="actions" style="margin-top:8px;align-items:center">
         <button class="small" data-action="ajouter" data-cle="parfums">${t('ajouterParfum')}</button>
-        <span id="somme-melange" class="${Math.abs(somme - 100) > 0.05 ? 'warn' : 'muted'}">${t('total')} : ${pourcent(somme)}</span>
+        <span id="somme-melange" class="${aParfums && Math.abs(somme - 100) > 0.05 ? 'warn' : 'muted'}">${t('total')} : ${pourcent(somme)}</span>
       </div>
       <h3>${t('couches')}</h3>
       <p class="muted">${t('couchesAide')}</p>
       ${lignesHtml('couches', f.couches, t('exCouche'))}
-      <button class="small" data-action="ajouter" data-cle="couches">${t('ajouterCouche')}</button>
+      <div class="actions" style="margin-top:8px;align-items:center">
+        <button class="small" data-action="ajouter" data-cle="couches">${t('ajouterCouche')}</button>
+        <span id="somme-couches" class="${aCouches && Math.abs(sommeCouches - 100) > 0.05 ? 'warn' : 'muted'}"${aCouches ? '' : ' hidden'}>${t('total')} : ${pourcent(sommeCouches)}</span>
+      </div>
       <h3>${t('colorants')}</h3>
       <p class="muted">${t('colorantsAide')}</p>
       ${lignesHtml('colorants', f.colorants, '')}
+      <p class="champ-erreur" id="err-f-colorants" role="alert"></p>
       <button class="small" data-action="ajouter" data-cle="colorants">${t('ajouterColorant')}</button>
     </div>
     <div class="card">
@@ -1315,16 +1541,19 @@ function vueContenant(id) {
             <option value="moule" ${c.genre === 'moule' ? 'selected' : ''}>${t('genreMoule')}</option>
           </select></div>
         <div><label for="k-nom" style="margin-top:0">${t('nom')}</label>
-          <input id="k-nom" data-champ="nom" value="${esc(c.nom)}" placeholder="${t('exNomContenant')}"></div>
+          <input id="k-nom" data-champ="nom" value="${esc(c.nom)}" placeholder="${t('exNomContenant')}" aria-describedby="err-k-nom">
+          <p class="champ-erreur" id="err-k-nom" role="alert"></p></div>
       </div>
       <div class="grid2">
         <div><label for="k-volume">${t('volumeEau')}</label>
           <div class="stepper">
-            <input id="k-volume" data-champ="volume" inputmode="decimal" value="${esc(c.volume)}" placeholder="180" style="max-width:none">
+            <input id="k-volume" data-champ="volume" inputmode="decimal" value="${esc(c.volume)}" placeholder="180" style="max-width:none" aria-describedby="err-k-volume">
             <button class="small" data-action="convertir" style="width:auto;padding:0 12px;font-size:15px">${t('convertir', etat.reglages.densite)}</button>
-          </div></div>
+          </div>
+          <p class="champ-erreur" id="err-k-volume" role="alert"></p></div>
         <div><label for="k-poids">${t('poidsVerse')}</label>
-          <input id="k-poids" data-champ="poids" inputmode="decimal" value="${esc(c.poids)}" placeholder="${t('exPoids')}"></div>
+          <input id="k-poids" data-champ="poids" inputmode="decimal" value="${esc(c.poids)}" placeholder="${t('exPoids')}" aria-describedby="err-k-poids">
+          <p class="champ-erreur" id="err-k-poids" role="alert"></p></div>
       </div>
       <label for="k-meche">${t('mecheConseillee')}</label>
       <input id="k-meche" data-champ="meche" value="${esc(c.meche)}" placeholder="${t('exMeche')}">
@@ -1940,6 +2169,9 @@ function importer(ev) {
       etat = depuisDonnees(donnees);
       etat.reglages.langue = langue;
       etat.ui = {};
+      quarantaine = null;
+      bandeauQuarantaineMasque = false;
+      try { localStorage.removeItem(CLE_QUARANTAINE); } catch (_) { /* ignore */ }
       enregistrer();
       toast(t('sauvegardeRestauree'));
       aller('#/calcul');
@@ -2116,7 +2348,9 @@ app.addEventListener('click', ev => {
       break;
     case 'enregistrer-formule': {
       lireFormulaire();
-      if (!brouillon.nom) { toast(t('nommerFormule')); return; }
+      const { valide, erreurs } = validerFormule(brouillon);
+      appliquerErreursFormule(erreurs, !valide);
+      if (!valide) return;
       const { estNouvelle, ...f } = brouillon;
       f.parfums = f.parfums.filter(l => l.nom || l.pct);
       f.couches = f.couches.filter(l => l.nom || l.pct);
@@ -2166,11 +2400,13 @@ app.addEventListener('click', ev => {
       }
       break;
     }
-    case 'fabriquer':
+    case 'fabriquer': {
+      if (!verifierFabrication(etat.ui).valide) { toast(t('fabricationBloquee')); return; }
       etat.ui.fabrication = { formule: etat.ui.formule, lignes: structuredClone(etat.ui.lignes), autres: structuredClone(etat.ui.autres || []), coches: [], notes: '', notesLots: {} };
       enregistrer();
       aller('#/fabrication');
       break;
+    }
     case 'terminer-fabrication':
     case 'abandonner-fabrication': {
       const fab = etat.ui.fabrication;
@@ -2200,13 +2436,21 @@ app.addEventListener('click', ev => {
       break;
     }
     case 'convertir': {
-      const ml = nombre(document.getElementById('k-volume').value);
-      if (ml) document.getElementById('k-poids').value = Math.round(ml * nombre(etat.reglages.densite) * 10) / 10;
+      const ml = lireNombreStrict(document.getElementById('k-volume').value);
+      if (Number.isFinite(ml) && ml > 0) {
+        document.getElementById('k-poids').value = Math.round(ml * nombre(etat.reglages.densite) * 10) / 10;
+        afficherErreurChamp(document.getElementById('k-poids'), document.getElementById('err-k-poids'), '');
+        afficherErreurChamp(document.getElementById('k-volume'), document.getElementById('err-k-volume'), '');
+      } else {
+        afficherErreurChamp(document.getElementById('k-volume'), document.getElementById('err-k-volume'), t('errVolumePositif'));
+      }
       break;
     }
     case 'enregistrer-contenant': {
       lireFormulaire();
-      if (!brouillon.nom || !nombre(brouillon.poids)) { toast(t('nomEtPoids')); return; }
+      const { valide, erreurs } = validerContenant(brouillon);
+      appliquerErreursContenant(erreurs, !valide);
+      if (!valide) return;
       const { estNouvelle, ...c } = brouillon;
       const idx = etat.contenants.findIndex(x => x.id === c.id);
       if (idx >= 0) etat.contenants[idx] = c; else etat.contenants.push(c);
@@ -2320,6 +2564,34 @@ app.addEventListener('click', ev => {
     case 'charger-recettes':
       chargerRecettes();
       break;
+    case 'telecharger-quarantaine': {
+      if (!quarantaine) break;
+      const nom = `bougies-quarantaine-${aujourdhui()}.json`;
+      const fichier = new File([quarantaine.brut], nom, { type: 'application/json' });
+      partagerFichier(fichier).then(ok => ok && toast(t('quarantaineTelechargee'))).catch(() => toast(t('sauvegardeEchouee')));
+      break;
+    }
+    case 'importer-quarantaine':
+      document.getElementById('fichier-import-quarantaine')?.click();
+      break;
+    case 'reinitialiser-quarantaine': {
+      if (!confirm(t('quarantaineConfirmerReset'))) return;
+      if (typeof indexedDB !== 'undefined') photos('readwrite', s => s.clear()).catch(() => {});
+      quarantaine = null;
+      bandeauQuarantaineMasque = false;
+      try { localStorage.removeItem(CLE_QUARANTAINE); } catch (_) { /* ignore */ }
+      const langue = etat.reglages.langue;
+      etat = etatVide();
+      etat.reglages.langue = langue;
+      enregistrer();
+      toast(t('quarantaineReinitialisee'));
+      aller('#/calcul');
+      break;
+    }
+    case 'fermer-quarantaine':
+      bandeauQuarantaineMasque = true;
+      document.getElementById('bandeau-quarantaine')?.remove?.();
+      break;
   }
 });
 
@@ -2367,18 +2639,48 @@ app.addEventListener('input', ev => {
     etat.reglages[cle] = cle === 'langue' || cle === 'devise' ? el.value : nombre(el.value);
     enregistrer();
     if (cle === 'langue' || cle === 'devise') route();
-  } else if (el.dataset.ligne === 'parfums') {
-    // Total du mélange mis à jour en direct dans le formulaire.
-    const somme = [...app.querySelectorAll('[data-ligne="parfums"][data-champ="pct"]')].reduce((s, x) => s + nombre(x.value), 0);
-    const zone = document.getElementById('somme-melange');
-    zone.textContent = `${t('total')} : ${pourcent(somme)}`;
-    zone.className = Math.abs(somme - 100) > 0.05 ? 'warn' : 'muted';
+  } else if (el.dataset.ligne === 'parfums' || el.dataset.ligne === 'couches') {
+    // Total du mélange ou des couches mis à jour en direct dans le formulaire.
+    const cle = el.dataset.ligne;
+    const champs = [...app.querySelectorAll(`[data-ligne="${cle}"][data-champ="pct"]`)];
+    const somme = champs.reduce((s, x) => s + nombre(x.value), 0);
+    const zone = document.getElementById(cle === 'parfums' ? 'somme-melange' : 'somme-couches');
+    if (zone) {
+      if (cle === 'couches') zone.hidden = !champs.length;
+      zone.textContent = `${t('total')} : ${pourcent(somme)}`;
+      zone.className = champs.length && Math.abs(somme - 100) > 0.05 ? 'warn' : 'muted';
+    }
+    if (cle === 'parfums' && brouillon && (el.classList.contains('invalide') || document.getElementById('err-f-parfums')?.textContent)) {
+      lireFormulaire();
+      appliquerErreursFormule(validerFormule(brouillon).erreurs);
+    }
+  } else if (el.dataset.ligne === 'colorants') {
+    if (brouillon && (el.classList.contains('invalide') || document.getElementById('err-f-colorants')?.textContent)) {
+      lireFormulaire();
+      appliquerErreursFormule(validerFormule(brouillon).erreurs);
+    }
+  } else if (el.id === 'k-nom' || el.id === 'k-volume' || el.id === 'k-poids') {
+    const cle = el.id.slice(2);
+    const errEl = document.getElementById('err-' + el.id);
+    if (brouillon && (el.classList.contains('invalide') || errEl?.textContent)) {
+      lireFormulaire();
+      const { erreurs } = validerContenant(brouillon);
+      afficherErreurChamp(el, errEl, erreurs[cle]);
+    }
+  } else if (el.id === 'f-nom' || el.id === 'f-dosage') {
+    const errEl = document.getElementById('err-' + el.id);
+    if (brouillon && (el.classList.contains('invalide') || errEl?.textContent || document.getElementById('err-f-colorants')?.textContent)) {
+      lireFormulaire();
+      appliquerErreursFormule(validerFormule(brouillon).erreurs);
+    }
   }
 });
 
 app.addEventListener('change', ev => {
   const el = ev.target;
-  if (el.id === 's-type') {
+  if (el.id === 'fichier-import-quarantaine') {
+    importer(ev);
+  } else if (el.id === 's-type') {
     lireFormulaire();
     if (!articleParId(brouillon.id)) brouillon.seuil = SEUIL[brouillon.type];
     vueArticle(brouillon.id);

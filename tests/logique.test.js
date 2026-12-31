@@ -135,3 +135,107 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+test('validation contenant : bloque poids <= 0, non numérique ou volume <= 0', () => {
+  const app = chargerApp(donneesV219());
+  const nbAvant = app.lire('etat.contenants.length');
+
+  assert.equal(app.lire("validerContenant({ nom: 'Pot', poids: '-150', volume: '' }).valide"), false);
+  assert.equal(app.lire("validerContenant({ nom: 'Pot', poids: '0', volume: '' }).valide"), false);
+  assert.equal(app.lire("validerContenant({ nom: 'Pot', poids: 'abc', volume: '' }).valide"), false);
+  assert.equal(app.lire("validerContenant({ nom: 'Pot', poids: '150', volume: '-20' }).valide"), false);
+  assert.equal(app.lire("validerContenant({ nom: '', poids: '150', volume: '' }).valide"), false);
+  assert.equal(app.lire("validerContenant({ nom: 'Pot', poids: '150', volume: '180' }).valide"), true);
+  assert.equal(app.lire("validerContenant({ nom: 'Pot', poids: '135,5', volume: '' }).valide"), true);
+
+  // Tenter d'enregistrer un contenant avec poids -150 ne modifie pas etat.contenants.
+  app.lire("brouillon = { id: 'c-bad', genre: 'pot', nom: 'Mauvais pot', poids: '-150', volume: '', meche: '', notes: '', photos: [], estNouvelle: true }");
+  app.toucher('enregistrer-contenant');
+  assert.equal(app.lire('etat.contenants.length'), nbAvant);
+  assert.ok(app.elements['err-k-poids'].textContent.length > 0);
+});
+
+test('validation formule : bloque dosage hors [0, 100[, pourcentages négatifs et total >= 100 %', () => {
+  const app = chargerApp(donneesV219());
+  const nbAvant = app.lire('etat.formules.length');
+
+  assert.equal(app.lire("validerFormule({ nom: 'Test', dosage: '120', parfums: [], colorants: [] }).valide"), false);
+  assert.equal(app.lire("validerFormule({ nom: 'Test', dosage: '100', parfums: [], colorants: [] }).valide"), false);
+  assert.equal(app.lire("validerFormule({ nom: 'Test', dosage: '-5', parfums: [], colorants: [] }).valide"), false);
+  assert.equal(app.lire("validerFormule({ nom: 'Test', dosage: '8', parfums: [{ nom: 'Vanille', pct: '-10' }], colorants: [] }).valide"), false);
+  assert.equal(app.lire("validerFormule({ nom: 'Test', dosage: '8', parfums: [], colorants: [{ nom: 'Rouge', pct: '-1' }] }).valide"), false);
+  assert.equal(app.lire("validerFormule({ nom: 'Test', dosage: '95', parfums: [], colorants: [{ nom: 'Rouge', pct: '5' }] }).valide"), false);
+  // Un brouillon avec mélange != 100 % reste enregistrable tant que les bornes physiques sont respectées.
+  assert.equal(app.lire("validerFormule({ nom: 'Brouillon', dosage: '8', parfums: [{ nom: 'Vanille', pct: '60' }], colorants: [{ nom: 'Rouge', pct: '1' }] }).valide"), true);
+
+  // Tenter d'enregistrer une formule avec dosage 120 % bloque l'enregistrement.
+  app.lire("brouillon = { id: 'f-bad', nom: 'Trop fort', cire: 'Soja', dosage: '120', favori: false, parfums: [], couches: [], colorants: [], estNouvelle: true }");
+  app.toucher('enregistrer-formule');
+  assert.equal(app.lire('etat.formules.length'), nbAvant);
+  assert.ok(app.elements['err-f-dosage'].textContent.length > 0);
+});
+
+test('garde fabrication : bloque le lancement si la cire est <= 0 en recette simple ou fournée', () => {
+  const d = donneesV219();
+  d.formules.push({
+    id: 'r-bad', nom: 'Surchargée', cire: 'Soja', dosage: 120, favori: false,
+    parfums: [{ nom: 'Vanille', pct: 100 }], couches: [], colorants: [], design: '', prochaineFois: '', notes: '',
+  });
+  d.ui = { formule: 'r-bad', lignes: [{ contenant: 'c1', poids: '', n: 2 }], autres: [] };
+  const app = chargerApp(d);
+
+  // Recette simple : alerte, lien vers l'éditeur et bouton désactivé.
+  app.lire('afficherResultat()');
+  const htmlSimple = app.elements.resultat.innerHTML;
+  assert.match(htmlSimple, /alerte-cire/);
+  assert.match(htmlSimple, /#\/formule\/r-bad\/modifier/);
+  assert.match(htmlSimple, /data-action="fabriquer"[^>]*disabled/);
+
+  // Déclenchement programmatique bloqué avec toast.
+  app.toucher('fabriquer');
+  assert.equal(app.lire('etat.ui.fabrication'), undefined);
+  assert.ok(app.elements.toast.textContent.length > 0);
+
+  // Fournée multi-recettes contenant une recette invalide : bloquée également.
+  app.lire("etat.ui = { formule: 'r1', lignes: [{ contenant: 'c1', poids: '', n: 2 }], autres: [{ formule: 'r-bad', lignes: [{ contenant: 'c1', poids: '', n: 2 }] }] }");
+  app.lire('afficherResultat()');
+  const htmlFournee = app.elements.resultat.innerHTML;
+  assert.match(htmlFournee, /alerte-cire/);
+  assert.match(htmlFournee, /#\/formule\/r-bad\/modifier/);
+  assert.match(htmlFournee, /data-action="fabriquer"[^>]*disabled/);
+  app.toucher('fabriquer');
+  assert.equal(app.lire('etat.ui.fabrication'), undefined);
+});
+
+test('quarantaine stockage : préserve le JSON corrompu, bloque enregistrer et affiche le bandeau', () => {
+  const brut = '{CORRUPT_JSON';
+  const app = chargerApp(brut);
+
+  // Le payload brut est copié en quarantaine avec horodatage et la clé principale n'est pas écrasée.
+  const qRaw = app.stockage.get('bougies-donnees-v1-quarantine');
+  assert.ok(qRaw, 'clé de quarantaine créée');
+  const q = JSON.parse(qRaw);
+  assert.equal(q.raw, brut);
+  assert.ok(q.date);
+  assert.equal(app.stockage.get('bougies-donnees-v1'), brut);
+
+  // enregistrer() n'écrase pas la clé corrompue tant que la quarantaine est active.
+  app.lire("etat.formules.push({ id: 'x', nom: 'Test', dosage: 8, parfums: [], couches: [], colorants: [] }); enregistrer();");
+  assert.equal(app.stockage.get('bougies-donnees-v1'), brut);
+
+  // Le bandeau de récupération s'affiche en haut de #app.
+  app.lire('route()');
+  const html = app.elements.app.innerHTML;
+  assert.match(html, /bandeau-quarantaine/);
+  assert.match(html, /telecharger-quarantaine/);
+  assert.match(html, /importer-quarantaine/);
+  assert.match(html, /reinitialiser-quarantaine/);
+
+  // La réinitialisation confirmée lève la quarantaine et écrit etatVide().
+  app.toucher('reinitialiser-quarantaine');
+  assert.equal(app.lire('quarantaine'), null);
+  assert.equal(app.stockage.get('bougies-donnees-v1-quarantine'), undefined);
+  const nettoye = JSON.parse(app.stockage.get('bougies-donnees-v1'));
+  assert.deepEqual(nettoye.formules, []);
+  assert.deepEqual(nettoye.contenants, []);
+});
