@@ -123,3 +123,62 @@ test('cases de fabrication et pastilles « À racheter » d’au moins 44 px', o
   for (const b of await page.locator('.puce').all()) assert.ok((await b.boundingBox()).height >= 44);
   await page.context().close();
 });
+
+test('formules : la recherche garde le champ actif et ne relit pas IndexedDB pour les photos en cache', options, async () => {
+  const d = donneesV219();
+  d.formules[0].photos = ['p1'];
+  d.formules[1].photos = ['p2'];
+  const page = await ouvrir(d);
+  await page.evaluate(async () => {
+    const db = await new Promise((ok, ko) => {
+      const req = indexedDB.open('bougies-photos', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('photos');
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => ko(req.error);
+    });
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    await new Promise((ok, ko) => {
+      const tx = db.transaction('photos', 'readwrite');
+      tx.objectStore('photos').put(pixel, 'p1');
+      tx.objectStore('photos').put(pixel, 'p2');
+      tx.oncomplete = ok;
+      tx.onerror = () => ko(tx.error);
+    });
+    window.__txLectures = 0;
+    const txOrig = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (store, mode) {
+      if (store === 'photos' && mode === 'readonly') window.__txLectures++;
+      return txOrig.apply(this, arguments);
+    };
+  });
+
+  await page.goto(adresse + '#/formules');
+  await page.waitForFunction(() => {
+    const imgs = [...document.querySelectorAll('#liste-formules img[data-photo]')];
+    return imgs.length === 2 && imgs.every(img => img.src.startsWith('data:image/'));
+  });
+
+  await page.evaluate(() => {
+    window.__champAvant = document.getElementById('recherche');
+    window.__txLectures = 0;
+  });
+
+  await page.click('#recherche');
+  await page.keyboard.type('Raspber');
+
+  const etatRecherche = await page.evaluate(() => ({
+    memeChamp: document.getElementById('recherche') === window.__champAvant,
+    actif: document.activeElement === window.__champAvant,
+    txLectures: window.__txLectures,
+    texteListe: document.getElementById('liste-formules').textContent,
+  }));
+
+  assert.equal(etatRecherche.memeChamp, true);
+  assert.equal(etatRecherche.actif, true);
+  assert.equal(etatRecherche.txLectures, 0);
+  assert.match(etatRecherche.texteListe, /Raspberry Latte/);
+  assert.doesNotMatch(etatRecherche.texteListe, /Jam Candle/);
+  assert.deepEqual(page.erreurs, []);
+  await page.context().close();
+});
+

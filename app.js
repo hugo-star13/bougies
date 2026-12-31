@@ -396,6 +396,7 @@ function nouvelId() {
 
 const PHOTO_COTE_MAX = 1400;
 let baseDePhotos;
+const cachePhotos = new Map();
 
 function basePhotos() {
   baseDePhotos = baseDePhotos || new Promise((ok, ko) => {
@@ -417,9 +418,23 @@ async function photos(mode, action) {
   });
 }
 
-const lirePhoto = id => photos('readonly', s => s.get(id));
-const ecrirePhoto = (id, dataUrl) => photos('readwrite', s => s.put(dataUrl, id));
-const effacerPhotos = ids => photos('readwrite', s => { ids.forEach(id => s.delete(id)); });
+async function lirePhoto(id) {
+  if (cachePhotos.has(id)) return cachePhotos.get(id);
+  const photo = await photos('readonly', s => s.get(id));
+  const valeur = photo ?? null;
+  cachePhotos.set(id, valeur);
+  return valeur;
+}
+
+async function ecrirePhoto(id, dataUrl) {
+  await photos('readwrite', s => s.put(dataUrl, id));
+  cachePhotos.set(id, dataUrl);
+}
+
+async function effacerPhotos(ids) {
+  await photos('readwrite', s => { ids.forEach(id => s.delete(id)); });
+  ids.forEach(id => cachePhotos.delete(id));
+}
 
 function reduirePhoto(fichier) {
   return new Promise((ok, ko) => {
@@ -456,9 +471,11 @@ async function ajouterPhotos(formule, fichiers) {
 }
 
 // Remplit les <img data-photo="id"> une fois les photos lues.
-function afficherPhotos() {
-  app.querySelectorAll('img[data-photo]').forEach(async img => {
-    img.src = (await lirePhoto(img.dataset.photo)) || '';
+function afficherPhotos(conteneur = app) {
+  if (!conteneur) return;
+  conteneur.querySelectorAll('img[data-photo]').forEach(async img => {
+    const src = (await lirePhoto(img.dataset.photo)) || '';
+    if (img.isConnected) img.src = src;
   });
 }
 
@@ -1032,16 +1049,10 @@ function pastilles(parfums) {
   return `<div class="pastilles">${liste.map(p => `<span class="pastille t${teinte(p.nom)}">${esc(p.nom)}${p.pct ? ` <b>${esc(p.pct)} %</b>` : ''}</span>`).join('')}</div>`;
 }
 
-function vueFormules(filtre = '') {
+function rendreListeFormules(conteneur, triees, filtre = '') {
   const q = filtre.trim().toLowerCase();
-  const liste = formulesTriees().filter(f => !q || [f.nom, f.cire, ...f.parfums.map(p => p.nom)].join(' ').toLowerCase().includes(q));
-  app.innerHTML = `<h2>${t('formules')}</h2>
-    <div class="actions" style="margin:0 0 16px">
-      <input id="recherche" type="search" placeholder="${t('rechercher')}" value="${esc(filtre)}" style="flex:1">
-      <a class="btn primary" href="#/formule/nouveau">${t('nouvelle')}</a>
-      ${etat.formules.length ? `<a class="btn" href="#/idees">${t('ideesCourt')}</a>` : ''}
-    </div>
-    ${liste.length ? [[t('favoris'), liste.filter(f => f.favori)], [liste.some(f => f.favori) ? t('toutesLesAutres') : '', liste.filter(f => !f.favori)]].filter(g => g[1].length).map(([titre, groupe]) => `${titre ? `<h3>${titre} <span class="compte">${groupe.length}</span></h3>` : ''}<ul class="list recettes">${groupe.map(f => `
+  const liste = triees.filter(f => !q || [f.nom, f.cire, ...f.parfums.map(p => p.nom)].join(' ').toLowerCase().includes(q));
+  conteneur.innerHTML = liste.length ? [[t('favoris'), liste.filter(f => f.favori)], [liste.some(f => f.favori) ? t('toutesLesAutres') : '', liste.filter(f => !f.favori)]].filter(g => g[1].length).map(([titre, groupe]) => `${titre ? `<h3>${titre} <span class="compte">${groupe.length}</span></h3>` : ''}<ul class="list recettes">${groupe.map(f => `
       <li>
         <button class="star" data-action="favori" data-id="${f.id}" aria-label="${t('favori')}" aria-pressed="${!!f.favori}">${f.favori ? ICONES.etoilePleine : ICONES.etoile}</button>
         <a class="row" href="#/formule/${f.id}">
@@ -1052,15 +1063,24 @@ function vueFormules(filtre = '') {
         </div></a>
         <button class="small" data-action="calculer" data-id="${f.id}">${t('calculer')}</button>
       </li>`).join('')}</ul>`).join('')
-      : `<div class="empty">${etat.formules.length ? t('aucuneCorrespond') : t('aucuneFormule')}</div>`}`;
-  afficherPhotos();
+    : `<div class="empty">${etat.formules.length ? t('aucuneCorrespond') : t('aucuneFormule')}</div>`;
+  afficherPhotos(conteneur);
+}
+
+function vueFormules(filtre = '') {
+  const triees = formulesTriees();
+  app.innerHTML = `<h2>${t('formules')}</h2>
+    <div class="actions" style="margin:0 0 16px">
+      <input id="recherche" type="search" placeholder="${t('rechercher')}" value="${esc(filtre)}" style="flex:1">
+      <a class="btn primary" href="#/formule/nouveau">${t('nouvelle')}</a>
+      ${etat.formules.length ? `<a class="btn" href="#/idees">${t('ideesCourt')}</a>` : ''}
+    </div>
+    <div id="liste-formules"></div>`;
+  const zoneListe = document.getElementById('liste-formules');
+  rendreListeFormules(zoneListe, triees, filtre);
   const champ = document.getElementById('recherche');
   champ.addEventListener('input', () => {
-    const pos = champ.selectionStart;
-    vueFormules(champ.value);
-    const nouveau = document.getElementById('recherche');
-    nouveau.focus();
-    nouveau.setSelectionRange(pos, pos);
+    rendreListeFormules(zoneListe, triees, champ.value);
   });
 }
 
@@ -1933,6 +1953,7 @@ function importer(ev) {
       if (!Array.isArray(donnees.formules) || !Array.isArray(donnees.contenants)) throw new Error('format');
       if (!confirm(t('confirmerRestauration', donnees.formules.length, donnees.contenants.length))) return;
       await photos('readwrite', s => s.clear());
+      cachePhotos.clear();
       for (const [id, photo] of Object.entries(donnees.photos || {})) await ecrirePhoto(id, photo);
       delete donnees.photos;
       // La langue choisie sur cet appareil reste celle en cours.

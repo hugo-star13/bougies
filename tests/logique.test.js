@@ -135,3 +135,157 @@ test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', as
   ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
   assert.equal((await reponse).status, 200);
 });
+
+function fauxIndexedDB(initial = {}) {
+  const donnees = new Map(Object.entries(initial));
+  const stats = { readonly: 0, readwrite: 0, echouerProchain: false };
+  const db = {
+    transaction(_store, mode) {
+      stats[mode] = (stats[mode] || 0) + 1;
+      const tx = { oncomplete: null, onerror: null, error: null };
+      const terminer = () => queueMicrotask(() => {
+        if (stats.echouerProchain) {
+          stats.echouerProchain = false;
+          tx.error = new Error('erreur idb');
+          tx.onerror?.();
+        } else {
+          tx.oncomplete?.();
+        }
+      });
+      return {
+        set oncomplete(f) { tx.oncomplete = f; },
+        set onerror(f) { tx.onerror = f; },
+        get error() { return tx.error; },
+        objectStore() {
+          terminer();
+          return {
+            get(id) { return { result: donnees.get(id) }; },
+            put(val, id) { donnees.set(id, val); return {}; },
+            delete(id) { donnees.delete(id); return {}; },
+            clear() { donnees.clear(); return {}; },
+          };
+        },
+      };
+    },
+  };
+  const indexedDB = {
+    open() {
+      const req = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+  };
+  return { indexedDB, donnees, stats };
+}
+
+test('photos : lirePhoto met en cache, ecrirePhoto met à jour, effacerPhotos invalide et les erreurs réessaient', async () => {
+  const idb = fauxIndexedDB({ p1: 'data:image/jpeg;base64,AAA', p2: 'data:image/jpeg;base64,CCC' });
+  const app = chargerApp(donneesV219(), { indexedDB: idb.indexedDB });
+
+  assert.equal(await app.lire("lirePhoto('p1')"), 'data:image/jpeg;base64,AAA');
+  assert.equal(idb.stats.readonly, 1);
+  // Deuxième lecture : servie depuis le cache mémoire, sans transaction IndexedDB.
+  assert.equal(await app.lire("lirePhoto('p1')"), 'data:image/jpeg;base64,AAA');
+  assert.equal(idb.stats.readonly, 1);
+
+  // Identifiant absent : mis en cache comme null.
+  assert.equal(await app.lire("lirePhoto('absent')"), null);
+  assert.equal(idb.stats.readonly, 2);
+  assert.equal(await app.lire("lirePhoto('absent')"), null);
+  assert.equal(idb.stats.readonly, 2);
+
+  // Une erreur transitoire n'est pas mise en cache et peut être retentée.
+  idb.stats.echouerProchain = true;
+  await assert.rejects(() => app.lire("lirePhoto('p2')"), /erreur idb/);
+  assert.equal(idb.stats.readonly, 3);
+  assert.equal(await app.lire("lirePhoto('p2')"), 'data:image/jpeg;base64,CCC');
+  assert.equal(idb.stats.readonly, 4);
+
+  // ecrirePhoto met à jour le cache immédiatement.
+  await app.lire("ecrirePhoto('p1', 'data:image/jpeg;base64,BBB')");
+  assert.equal(await app.lire("lirePhoto('p1')"), 'data:image/jpeg;base64,BBB');
+  assert.equal(idb.stats.readonly, 4);
+
+  // effacerPhotos invalide le cache et supprime de la base.
+  await app.lire("effacerPhotos(['p1'])");
+  assert.equal(await app.lire("lirePhoto('p1')"), null);
+  assert.equal(idb.stats.readonly, 5);
+});
+
+test('afficherPhotos : cible le conteneur fourni et ignore les images détachées', async () => {
+  const idb = fauxIndexedDB({ p1: 'data:image/jpeg;base64,AAA', p2: 'data:image/jpeg;base64,BBB' });
+  const app = chargerApp(donneesV219(), { indexedDB: idb.indexedDB });
+
+  const imgConnectee = { dataset: { photo: 'p1' }, isConnected: true, src: '' };
+  const imgDetachee = { dataset: { photo: 'p2' }, isConnected: true, src: '' };
+  const imgHorsConteneur = { dataset: { photo: 'p1' }, isConnected: true, src: '' };
+  app.elements.app.querySelectorAll = () => [imgHorsConteneur];
+  const conteneur = { querySelectorAll: () => [imgConnectee, imgDetachee] };
+
+  app.afficherPhotos(conteneur);
+  // Simule une saisie rapide qui détache l'image avant la fin de la lecture asynchrone.
+  imgDetachee.isConnected = false;
+  await new Promise(ok => setTimeout(ok, 0));
+
+  assert.equal(imgConnectee.src, 'data:image/jpeg;base64,AAA');
+  assert.equal(imgDetachee.src, '');
+  assert.equal(imgHorsConteneur.src, '');
+});
+
+test('vueFormules : la recherche met à jour #liste-formules sans reconstruire #recherche ni retrier', async () => {
+  const d = donneesV219();
+  d.formules[0].photos = ['p1'];
+  d.formules[1].photos = ['p2'];
+  const idb = fauxIndexedDB({ p1: 'data:image/jpeg;base64,AAA', p2: 'data:image/jpeg;base64,BBB' });
+  const app = chargerApp(d, { indexedDB: idb.indexedDB });
+
+  let rewritesApp = 0;
+  let htmlApp = '';
+  Object.defineProperty(app.elements.app, 'innerHTML', {
+    get() { return htmlApp; },
+    set(v) { rewritesApp++; htmlApp = v; },
+    configurable: true,
+  });
+
+  // Pré-remplit le cache comme après le premier affichage des vignettes.
+  await app.lire("lirePhoto('p1')");
+  await app.lire("lirePhoto('p2')");
+  const lecturesInitiales = idb.stats.readonly;
+
+  let appelsTri = 0;
+  const trierOriginal = app.formulesTriees;
+  app.formulesTriees = () => { appelsTri++; return trierOriginal(); };
+
+  app.vueFormules();
+  const champ = app.elements.recherche;
+  const zoneListe = app.elements['liste-formules'];
+  let focusAppels = 0;
+  champ.focus = () => { focusAppels++; };
+
+  assert.equal(rewritesApp, 1);
+  assert.equal(appelsTri, 1);
+  assert.match(zoneListe.innerHTML, /Raspberry Latte/);
+  assert.match(zoneListe.innerHTML, /Jam Candle/);
+
+  // Simule une recherche lettre par lettre.
+  for (const saisie of ['J', 'Ja', 'Jam']) {
+    champ.value = saisie;
+    (champ.ecouteurs.input || []).forEach(f => f());
+  }
+
+  assert.equal(rewritesApp, 1);
+  assert.equal(appelsTri, 1);
+  assert.equal(focusAppels, 0);
+  assert.equal(app.document.getElementById('recherche'), champ);
+  assert.equal(idb.stats.readonly, lecturesInitiales);
+  assert.match(zoneListe.innerHTML, /Jam Candle/);
+  assert.doesNotMatch(zoneListe.innerHTML, /Raspberry Latte/);
+
+  // Basculer un favori pendant une recherche retrie la liste et conserve le filtre actif.
+  app.toucher('favori', { id: 'r2' });
+  assert.equal(appelsTri, 2);
+  assert.equal(app.lire("formuleParId('r2').favori"), true);
+  assert.match(zoneListe.innerHTML, /Jam Candle/);
+  assert.doesNotMatch(zoneListe.innerHTML, /Raspberry Latte/);
+});
+
