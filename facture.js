@@ -409,7 +409,7 @@ function vueFacture() {
           </select></div>
       </div>
       ${f.devise !== etat.reglages.devise ? `
-        <div class="grid2"><div><label for="f-taux">${t('taux', f.devise, etat.reglages.devise)}</label>
+        <div class="grid2"><div><label for="f-taux">${t('taux', esc(f.devise), esc(etat.reglages.devise))}</label>
           <input id="f-taux" data-f="taux" inputmode="decimal" value="${esc(f.taux)}">
           <p class="muted" style="margin:4px 0 0">${esc(f.tauxNote)}</p></div></div>` : ''}
       ${apercusHtml()}
@@ -429,7 +429,7 @@ function vueFacture() {
           <div><label for="fl-cible-${i}">${t('article')}</label>
             <select id="fl-cible-${i}" data-fl="cible" data-i="${i}">
               <option value="" ${l.cible ? '' : 'selected'}>${esc(t('nouvelArticleNom', l.nom))}</option>
-              ${articles.map(a => `<option value="${a.id}" ${a.id === l.cible ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}
+              ${articles.map(a => `<option value="${esc(a.id)}" ${a.id === l.cible ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}
             </select></div>
         </div>
         ${l.cible ? '' : `<label for="fl-nom-${i}">${t('nomNouvel')}</label>
@@ -437,7 +437,7 @@ function vueFacture() {
         <div class="grid2">
           <div><label for="fl-qte-${i}">${t('quantiteStock', unite(l.type))}</label>
             <input id="fl-qte-${i}" data-fl="quantite" data-i="${i}" inputmode="decimal" value="${esc(l.quantite)}"></div>
-          <div><label for="fl-prix-${i}">${t('prixLigne', f.devise)}</label>
+          <div><label for="fl-prix-${i}">${t('prixLigne', esc(f.devise))}</label>
             <input id="fl-prix-${i}" data-fl="prix" data-i="${i}" inputmode="decimal" value="${esc(l.prix)}"></div>
         </div>
       </div>`;
@@ -445,7 +445,7 @@ function vueFacture() {
     <div class="actions" style="margin:0 0 16px"><button data-action="ajouter-ligne-facture">${t('ajouterLigne')}</button></div>
     <div class="card">
       <div class="grid2">
-        <div><label for="f-frais">${t('fraisLus', f.devise)}</label>
+        <div><label for="f-frais">${t('fraisLus', esc(f.devise))}</label>
           <input id="f-frais" data-f="frais" inputmode="decimal" value="${esc(f.frais || '')}"></div>
         <div><label for="f-choix-frais">${t('fraisQuoi')}</label>
           <select id="f-choix-frais" data-f="choixFrais">
@@ -463,7 +463,7 @@ function vueFacture() {
 
 function apercusHtml() {
   const liste = facture?.apercus || [];
-  return liste.length ? `<div class="apercus-facture">${liste.map(src => `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt=""></a>`).join('')}</div>` : '';
+  return liste.length ? `<div class="apercus-facture">${liste.map(src => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt=""></a>`).join('')}</div>` : '';
 }
 
 function montantFacture(x, devise = facture.devise) {
