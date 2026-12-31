@@ -8,7 +8,7 @@ const TEXTES = {
     bienvenue: 'Bienvenue',
     bienvenueTexte: 'Commencez par créer vos contenants (tailles de pots), puis vos formules. Vous pouvez aussi restaurer une sauvegarde dans Réglages.',
     ajouterContenant: 'Ajouter un contenant', creerFormule: 'Créer une formule',
-    formule: 'Formule', contenant: 'Contenant', nombre: 'Nombre', autrePoids: 'Autre poids…',
+    formule: 'Formule', nombre: 'Nombre', autrePoids: 'Autre poids…',
     poidsParBougie: 'Poids par bougie (g)', ajouterPot: '+ Autre pot dans la fournée', retirer: 'Retirer',
     indiquerPoids: 'Indiquez un poids pour voir les quantités.',
     bougies: n => `${n} bougie${n > 1 ? 's' : ''}`,
@@ -152,7 +152,7 @@ const TEXTES = {
     bienvenue: 'Welcome',
     bienvenueTexte: 'Start by adding your jars (sizes), then your recipes. You can also restore a backup in Settings.',
     ajouterContenant: 'Add a jar', creerFormule: 'Create a recipe',
-    formule: 'Recipe', contenant: 'Jar', nombre: 'Quantity', autrePoids: 'Other weight…',
+    formule: 'Recipe', nombre: 'Quantity', autrePoids: 'Other weight…',
     poidsParBougie: 'Weight per candle (g)', ajouterPot: '+ Another jar in this batch', retirer: 'Remove',
     indiquerPoids: 'Enter a weight to see the amounts.',
     bougies: n => `${n} candle${n > 1 ? 's' : ''}`,
@@ -1793,7 +1793,7 @@ function vueReglages() {
   const r = etat.reglages;
   const d = etat.derniereSauvegarde ? new Date(etat.derniereSauvegarde).toLocaleDateString(locale(), { dateStyle: 'long' }) : t('jamais');
   app.innerHTML = `<h2>${t('reglages')}</h2>
-    <div class="card reg"><div class="grid2"><div>
+    <div class="card"><div class="grid2"><div>
       <label for="r-langue" style="margin-top:0">${t('langue')}</label>
       <select id="r-langue" data-reglage="langue">
         <option value="fr" ${r.langue === 'fr' ? 'selected' : ''}>Français</option>
@@ -1803,7 +1803,7 @@ function vueReglages() {
       <select id="r-devise" data-reglage="devise">
         ${['CHF', 'EUR'].map(d => `<option ${r.devise === d ? 'selected' : ''}>${d}</option>`).join('')}
       </select></div></div></div>
-    <div class="card reg"><h3 style="margin-top:0">${t('calculTitre')}</h3>
+    <div class="card"><h3 style="margin-top:0">${t('calculTitre')}</h3>
       <div class="grid2 trois">
         <div><label for="r-dosage">${t('dosageDefaut')}</label>
           <input id="r-dosage" data-reglage="dosageDefaut" inputmode="decimal" value="${esc(r.dosageDefaut)}"></div>
@@ -1812,7 +1812,7 @@ function vueReglages() {
         <div><label for="r-densite-parfum">${t('densiteParfum')}</label>
           <input id="r-densite-parfum" data-reglage="densiteParfum" inputmode="decimal" value="${esc(r.densiteParfum)}"></div>
       </div></div>
-    <div class="card reg">
+    <div class="card">
       <h3 style="margin-top:0">${t('temperatures')}</h3>
       <div class="grid-temp">
         ${[['pot', 'tPot'], ['fonte', 'tFonte'], ['couleur', 'tCouleur'], ['parfum', 'tParfum'], ['coulage', 'tCoulage']].map(([k, l]) => `
