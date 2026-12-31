@@ -116,22 +116,199 @@ test('facture : lignes, quantités, TVA répartie et frais de port', () => {
   assert.equal(r.frais, 8.59);
 });
 
-test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', async () => {
+function chargerSw(options = {}) {
   const ecouteurs = {};
-  const misEnCache = [];
+  const magasins = new Map(Object.entries(options.caches || {}).map(([k, v]) => [k, new Map(Object.entries(v))]));
+  const appelsFetch = [];
+  const ouverturesCache = [];
+  const cleDe = req => (typeof req === 'string' ? req : req.url).split('?')[0];
+  const ouvrir = nom => {
+    ouverturesCache.push(nom);
+    if (!magasins.has(nom)) magasins.set(nom, new Map());
+    const m = magasins.get(nom);
+    return {
+      addAll: async liste => { for (const f of liste) m.set(f, { ok: true, status: 200, fichier: f }); },
+      put: async (req, rep) => { m.set(cleDe(req), rep); },
+    };
+  };
+  let skipWaitingAppele = false;
+  let claimAppele = false;
   const ctx = {
-    self: { addEventListener: (n, f) => { ecouteurs[n] = f; } },
-    caches: { open: async () => ({ put: (r, rep) => misEnCache.push(rep) }), match: async () => 'copie gardée' },
-    fetch: async () => ({ ok: false, status: 503, clone() { return this; } }),
+    URL,
+    self: {
+      location: { origin: options.origin || 'https://x' },
+      addEventListener: (n, f) => { ecouteurs[n] = f; },
+      skipWaiting: () => { skipWaitingAppele = true; },
+      clients: { claim: () => { claimAppele = true; } },
+    },
+    caches: {
+      open: async nom => ouvrir(nom),
+      keys: async () => [...magasins.keys()],
+      delete: async nom => magasins.delete(nom),
+      match: async req => {
+        const cle = cleDe(req);
+        for (const m of magasins.values()) if (m.has(cle)) return m.get(cle);
+        return undefined;
+      },
+    },
+    fetch: async (url, init) => {
+      appelsFetch.push({ url, init });
+      return options.fetch ? options.fetch(url, init) : { ok: true, status: 200, clone() { return this; } };
+    },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(RACINE, 'sw.js'), 'utf8'), ctx);
-  let reponse;
-  ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
-  assert.equal(await reponse, 'copie gardée');
-  assert.equal(misEnCache.length, 0);
-  // Une bonne réponse, elle, est gardée.
-  ctx.fetch = async () => ({ ok: true, status: 200, clone() { return this; } });
-  ecouteurs.fetch({ request: { method: 'GET', url: 'https://x/app.js' }, respondWith: p => { reponse = p; } });
-  assert.equal((await reponse).status, 200);
+  const declencherFetch = (url, method = 'GET') => {
+    let intercepte = false;
+    let reponse;
+    const attentes = [];
+    ecouteurs.fetch({
+      request: { method, url },
+      respondWith: p => { intercepte = true; reponse = p; },
+      waitUntil: p => { attentes.push(p); },
+    });
+    return { intercepte, reponse, attentes };
+  };
+  return {
+    ctx, ecouteurs, magasins, appelsFetch, ouverturesCache, declencherFetch,
+    get skipWaitingAppele() { return skipWaitingAppele; },
+    get claimAppele() { return claimAppele; },
+  };
+}
+
+test('hors ligne : une réponse d’erreur ne remplace pas la copie gardée', async () => {
+  const copie = { ok: true, status: 200, corps: 'copie gardée' };
+  const sw = chargerSw({
+    caches: { 'bougies-v24': { 'https://x/app.js': copie } },
+    fetch: async () => ({ ok: false, status: 503, clone() { return this; } }),
+  });
+  const ev1 = sw.declencherFetch('https://x/app.js');
+  assert.equal(await ev1.reponse, copie);
+  await Promise.all(ev1.attentes);
+  assert.equal(sw.magasins.get('bougies-v24').get('https://x/app.js'), copie);
+
+  // Une bonne réponse en arrière-plan, elle, met à jour le cache.
+  const frais = { ok: true, status: 200, corps: 'v2', clone() { return this; } };
+  sw.ctx.fetch = async (url, init) => { sw.appelsFetch.push({ url, init }); return frais; };
+  const ev2 = sw.declencherFetch('https://x/app.js');
+  assert.equal(await ev2.reponse, copie);
+  await Promise.all(ev2.attentes);
+  assert.equal(sw.magasins.get('bougies-v24').get('https://x/app.js'), frais);
+});
+
+test('service worker : ignore les requêtes cross-origin sans polluer le cache', () => {
+  const sw = chargerSw({ origin: 'https://hugo-star13.github.io' });
+  const ev = sw.declencherFetch('https://api.frankfurter.app/latest?from=EUR&to=CHF');
+  assert.equal(ev.intercepte, false);
+  assert.equal(sw.appelsFetch.length, 0);
+  assert.equal(sw.ouverturesCache.length, 0);
+  assert.equal(sw.magasins.size, 0);
+});
+
+test('service worker : actifs statiques (pdf.js, polices, icônes) en cache-first', async () => {
+  const pdf = { ok: true, status: 200, corps: 'pdfjs', clone() { return this; } };
+  const sw = chargerSw({
+    origin: 'https://hugo-star13.github.io',
+    fetch: async () => pdf,
+  });
+  const url = 'https://hugo-star13.github.io/bougies/lib/pdfjs/pdf.min.js';
+
+  // Cache froid : un seul fetch, puis mise en cache.
+  const ev1 = sw.declencherFetch(url);
+  assert.equal(ev1.intercepte, true);
+  assert.equal(await ev1.reponse, pdf);
+  await Promise.all(ev1.attentes);
+  assert.equal(sw.appelsFetch.length, 1);
+  assert.equal(sw.magasins.get('bougies-v24').get(url), pdf);
+
+  // Cache chaud : servi immédiatement avec 0 appel réseau.
+  const ev2 = sw.declencherFetch(url);
+  assert.equal(await ev2.reponse, pdf);
+  await Promise.all(ev2.attentes);
+  assert.equal(sw.appelsFetch.length, 1);
+
+  // Erreur HTTP sur cache froid : non mise en cache.
+  const err = { ok: false, status: 503, clone() { return this; } };
+  sw.ctx.fetch = async (u, init) => { sw.appelsFetch.push({ url: u, init }); return err; };
+  const urlFont = 'https://hugo-star13.github.io/bougies/fonts/nunito.woff2';
+  const ev3 = sw.declencherFetch(urlFont);
+  assert.equal(await ev3.reponse, err);
+  await Promise.all(ev3.attentes);
+  assert.equal(sw.magasins.get('bougies-v24').has(urlFont), false);
+});
+
+test('service worker : coque de l’app en stale-while-revalidate avec no-cache', async () => {
+  const copie = { ok: true, status: 200, corps: 'v1' };
+  const frais = { ok: true, status: 200, corps: 'v2', clone() { return this; } };
+  let resoudreReseau;
+  const sw = chargerSw({
+    caches: { 'bougies-v24': { 'https://x/app.js': copie } },
+    fetch: () => new Promise(r => { resoudreReseau = r; }),
+  });
+
+  // Résout immédiatement depuis le cache sans attendre le réseau.
+  const ev = sw.declencherFetch('https://x/app.js');
+  assert.equal(await ev.reponse, copie);
+  assert.equal(sw.appelsFetch.length, 1);
+  assert.equal(sw.appelsFetch[0].url, 'https://x/app.js');
+  assert.equal(sw.appelsFetch[0].init.cache, 'no-cache');
+  assert.equal(ev.attentes.length, 1);
+
+  // La réponse réseau met à jour le cache en arrière-plan.
+  resoudreReseau(frais);
+  await Promise.all(ev.attentes);
+  assert.equal(sw.magasins.get('bougies-v24').get('https://x/app.js'), frais);
+
+  // Erreur réseau en arrière-plan : ignorée silencieusement, cache intact.
+  sw.ctx.fetch = async (url, init) => { sw.appelsFetch.push({ url, init }); throw new Error('hors ligne'); };
+  const evOffline = sw.declencherFetch('https://x/app.js');
+  assert.equal(await evOffline.reponse, frais);
+  await Promise.all(evOffline.attentes);
+  assert.equal(sw.magasins.get('bougies-v24').get('https://x/app.js'), frais);
+});
+
+test('service worker : recettes.chiffre.json en réseau d’abord avec repli cache', async () => {
+  const ancien = { ok: true, status: 200, corps: 'ancien' };
+  const frais = { ok: true, status: 200, corps: 'nouveau', clone() { return this; } };
+  const url = 'https://hugo-star13.github.io/bougies/recettes.chiffre.json';
+  const sw = chargerSw({
+    origin: 'https://hugo-star13.github.io',
+    caches: { 'bougies-v24': { [url]: ancien } },
+    fetch: async () => frais,
+  });
+
+  // En ligne : réponse fraîche renvoyée et mise en cache.
+  const ev1 = sw.declencherFetch(url);
+  assert.equal(await ev1.reponse, frais);
+  await Promise.all(ev1.attentes);
+  assert.equal(sw.appelsFetch[0].url, url);
+  assert.equal(sw.appelsFetch[0].init.cache, 'no-cache');
+  assert.equal(sw.magasins.get('bougies-v24').get(url), frais);
+
+  // En erreur 503 ou hors ligne : repli sur le cache sans l'écraser.
+  sw.ctx.fetch = async () => ({ ok: false, status: 503, clone() { return this; } });
+  const ev2 = sw.declencherFetch(url);
+  assert.equal(await ev2.reponse, frais);
+  sw.ctx.fetch = async () => { throw new Error('hors ligne'); };
+  const ev3 = sw.declencherFetch(url);
+  assert.equal(await ev3.reponse, frais);
+  assert.equal(sw.magasins.get('bougies-v24').get(url), frais);
+});
+
+test('service worker : install précache les 12 fichiers sans pdf.js et activate purge l’ancien cache', async () => {
+  const sw = chargerSw({ caches: { 'bougies-v23': { 'https://api.frankfurter.app/latest': 'pollue' } } });
+  let attenteInstall;
+  sw.ecouteurs.install({ waitUntil: p => { attenteInstall = p; } });
+  await attenteInstall;
+  const precaches = [...sw.magasins.get('bougies-v24').keys()];
+  assert.equal(precaches.length, 12);
+  assert.equal(precaches.some(f => f.includes('pdfjs')), false);
+  assert.equal(sw.skipWaitingAppele, true);
+
+  let attenteActivate;
+  sw.ecouteurs.activate({ waitUntil: p => { attenteActivate = p; } });
+  await attenteActivate;
+  assert.equal(sw.magasins.has('bougies-v23'), false);
+  assert.equal(sw.magasins.has('bougies-v24'), true);
+  assert.equal(sw.claimAppele, true);
 });
