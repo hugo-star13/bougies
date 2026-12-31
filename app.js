@@ -1447,25 +1447,66 @@ function vueBougie(id) {
 
 // --- Idées selon le stock ---
 
+const cleNom = s => String(s || '').trim().toLowerCase();
+
+// Indexe les parfums en stock par nom normalisé (premier article correspondant, comme articleNomme).
+function indexParfumsStock() {
+  const index = new Map();
+  for (const a of etat.stock) {
+    if (a.type !== 'parfum') continue;
+    const cle = cleNom(a.nom);
+    if (cle && !index.has(cle)) index.set(cle, a);
+  }
+  return index;
+}
+
+// Besoins en parfum (ml par gramme de bougie) d'une recette, en fusionnant les senteurs en double.
+function besoinsParfumParGramme(f) {
+  const dosage = nombre(f.dosage);
+  if (!(dosage > 0)) return [];
+  const densite = nombre(etat.reglages.densiteParfum) || 1;
+  const facteur = dosage / 10000 / densite;
+  const parCle = new Map();
+  for (const l of (f.parfums || [])) {
+    if (!l.nom) continue;
+    const cle = cleNom(l.nom);
+    if (!cle) continue;
+    const parGramme = facteur * nombre(l.pct);
+    if (!(parGramme > 0)) continue;
+    const deja = parCle.get(cle);
+    if (deja) { deja.parGramme += parGramme; }
+    else parCle.set(cle, { cle, nom: l.nom, parGramme });
+  }
+  return [...parCle.values()];
+}
+
 // Pour une recette et un contenant : combien de bougies les senteurs en stock permettent, et
 // laquelle bloque. Seules les senteurs comptent : cire, couleurs, pots et mèches sont ignorés.
-function possibles(f, contenant) {
-  const postes = consommation(f, [{ contenant: contenant.id, p: nombre(contenant.poids), n: 1 }]).postes.filter(x => x.type === 'parfum');
+function possibles(f, contenant, indexParfums, besoins) {
+  const poids = nombre(contenant.poids);
+  const lignes = besoins || besoinsParfumParGramme(f);
   let max = Infinity;
   const limites = [];
   const manquants = [];
-  postes.forEach(x => {
-    if (!x.article) { manquants.push(x.nom); max = 0; return; }
-    const n = Math.floor(Math.max(0, nombre(x.article.quantite)) / x.quantite + 1e-9);
-    if (n < max) { max = n; limites.length = 0; }
-    if (n === max) limites.push(x.nom);
-    if (n === 0) manquants.push(nombre(x.article.quantite) > 0 ? t('pasAssez', x.nom) : x.nom);
-  });
+  if (poids > 0) {
+    lignes.forEach(x => {
+      const quantite = x.parGramme * poids;
+      if (!(quantite > 0)) return;
+      const article = indexParfums ? indexParfums.get(x.cle) : articleNomme('parfum', x.nom);
+      const nom = article?.nom || x.nom;
+      if (!article) { manquants.push(nom); max = 0; return; }
+      const n = Math.floor(Math.max(0, nombre(article.quantite)) / quantite + 1e-9);
+      if (n < max) { max = n; limites.length = 0; }
+      if (n === max) limites.push(nom);
+      if (n === 0) manquants.push(nombre(article.quantite) > 0 ? t('pasAssez', nom) : nom);
+    });
+  }
   return { max: max === Infinity ? null : max, limites, manquants };
 }
 
 function vueIdees() {
   const ui = etat.ui;
+  const indexParfums = indexParfumsStock();
   const senteursStock = etat.stock.filter(a => a.type === 'parfum' && nombre(a.quantite) > 0)
     .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   if (ui.ideeSenteur && !senteursStock.some(a => memeNom(a.nom, ui.ideeSenteur))) ui.ideeSenteur = '';
@@ -1478,11 +1519,16 @@ function vueIdees() {
   formules.forEach(f => {
     if (!contenants.length) {
       // Sans contenant, on regarde seulement si les senteurs sont en stock.
-      const manquants = f.parfums.filter(l => l.nom && !etat.stock.some(a => a.type === 'parfum' && memeNom(a.nom, l.nom) && nombre(a.quantite) > 0)).map(l => l.nom);
+      const manquants = f.parfums.filter(l => {
+        if (!l.nom) return false;
+        const a = indexParfums.get(cleNom(l.nom));
+        return !a || !(nombre(a.quantite) > 0);
+      }).map(l => l.nom);
       (manquants.length ? presque : faisables).push({ f, tailles: [], manquants });
       return;
     }
-    const tailles = contenants.map(c => ({ c, ...possibles(f, c) }));
+    const besoins = besoinsParfumParGramme(f);
+    const tailles = contenants.map(c => ({ c, ...possibles(f, c, indexParfums, besoins) }));
     const ok = tailles.filter(x => x.max === null || x.max > 0);
     if (ok.length) {
       const limites = ok.filter(x => x.limites.length).map(x => `${x.c.nom} → ${x.limites.join(', ')}`);
@@ -1497,7 +1543,9 @@ function vueIdees() {
   presque.sort((a, b) => (a.manquants.length - b.manquants.length) || a.f.nom.localeCompare(b.f.nom, 'fr'));
   const presqueAffiches = presque.filter(x => x.manquants.length && x.manquants.length <= 2);
 
-  const libres = senteursStock.filter(a => !etat.formules.some(f => f.parfums.some(l => memeNom(l.nom, a.nom))));
+  const utilisees = new Set();
+  etat.formules.forEach(f => f.parfums.forEach(l => utilisees.add(cleNom(l.nom))));
+  const libres = senteursStock.filter(a => !utilisees.has(cleNom(a.nom)));
 
   const tailleBouton = (f, x) => `<button class="small" data-action="calculer-idee" data-id="${f.id}" data-contenant="${x.c.id}" data-n="${x.max || 1}">
       ${esc(x.c.nom)} · ${x.max === null ? '∞' : t('maxBougies', x.max)}</button>`;

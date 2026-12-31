@@ -67,6 +67,104 @@ test('idées : seules les senteurs comptent, et la plus rare limite le nombre de
   assert.deepEqual([...r.limites], ['Vanille']);
 });
 
+test('idées : possibles fusionne les doublons, normalise casse/espaces et gère les cas limites', () => {
+  const app = chargerApp(donneesV219());
+  // Doublons de senteur avec casse et espaces différents : 10 % + 5 % = 15 % -> 1,8 ml / bougie de 150 g.
+  const dup = app.lire(`(() => {
+    const f = { id: 'dup', nom: 'Dup', dosage: 8, parfums: [
+      { nom: ' vanille ', pct: 10 },
+      { nom: 'VANILLE', pct: 5 },
+      { nom: '', pct: 20 },
+      { nom: 'Framboise', pct: 0 },
+    ] };
+    return possibles(f, contenantParId('c1'));
+  })()`);
+  assert.equal(dup.max, 11);
+  assert.deepEqual([...dup.limites], ['Vanille']);
+  assert.deepEqual([...dup.manquants], []);
+
+  // Dosage nul, parfums vides ou contenant sans poids -> max null (infini).
+  const sansBesoin = app.lire(`(() => [
+    possibles({ id: 'z1', dosage: 0, parfums: [{ nom: 'Vanille', pct: 100 }] }, contenantParId('c1')),
+    possibles({ id: 'z2', dosage: 8, parfums: [] }, contenantParId('c1')),
+    possibles(formuleParId('r1'), { id: 'c0', poids: 0 }),
+  ])()`);
+  for (const r of sansBesoin) {
+    assert.equal(r.max, null);
+    assert.deepEqual([...r.limites], []);
+    assert.deepEqual([...r.manquants], []);
+  }
+
+  // Stock à 0 vs stock insuffisant (> 0) vs absent, et priorité au premier article en double dans le stock.
+  const manques = app.lire(`(() => {
+    creerArticle('parfum', 'Ambre', { quantite: 0 });
+    creerArticle('parfum', 'ambre ', { quantite: 500 });
+    creerArticle('parfum', 'Cèdre', { quantite: 1 });
+    const f = { id: 'm', dosage: 8, parfums: [
+      { nom: 'Ambre', pct: 40 },
+      { nom: 'Cèdre', pct: 40 },
+      { nom: 'Musc', pct: 20 },
+    ] };
+    return possibles(f, contenantParId('c1'));
+  })()`);
+  assert.equal(manques.max, 0);
+  assert.deepEqual([...manques.manquants], ['Ambre', 'Cèdre (pas assez)', 'Musc']);
+
+  // Densité absente ou nulle -> défaut 1, parité exacte avec consommation().
+  const parite = app.lire(`(() => {
+    etat.reglages.densiteParfum = '';
+    creerArticle('parfum', 'Café', { quantite: 50 });
+    const formules = [
+      formuleParId('r1'),
+      formuleParId('r2'),
+      { id: 'f3', dosage: 10, parfums: [{ nom: ' vanille', pct: 25 }, { nom: 'VANILLE ', pct: 25 }, { nom: 'Framboise', pct: 50 }] },
+    ];
+    const index = indexParfumsStock();
+    return formules.flatMap(f => etat.contenants.map(c => {
+      const postes = consommation(f, [{ contenant: c.id, p: nombre(c.poids), n: 1 }]).postes.filter(x => x.type === 'parfum');
+      let max = Infinity;
+      const limites = [], manquants = [];
+      postes.forEach(x => {
+        if (!x.article) { manquants.push(x.nom); max = 0; return; }
+        const n = Math.floor(Math.max(0, nombre(x.article.quantite)) / x.quantite + 1e-9);
+        if (n < max) { max = n; limites.length = 0; }
+        if (n === max) limites.push(x.nom);
+        if (n === 0) manquants.push(nombre(x.article.quantite) > 0 ? t('pasAssez', x.nom) : x.nom);
+      });
+      const attendu = { max: max === Infinity ? null : max, limites, manquants };
+      const direct = possibles(f, c);
+      const indexe = possibles(f, c, index, besoinsParfumParGramme(f));
+      return { attendu, direct, indexe };
+    }));
+  })()`);
+  for (const { attendu, direct, indexe } of parite) {
+    assert.deepEqual(JSON.stringify(direct), JSON.stringify(attendu));
+    assert.deepEqual(JSON.stringify(indexe), JSON.stringify(attendu));
+  }
+});
+
+test('idées : vueIdees() n’appelle ni consommation() ni coutUnitaire()', () => {
+  const app = chargerApp(donneesV219());
+  const compteurs = app.lire(`(() => {
+    let appelsConso = 0, appelsCout = 0;
+    const origConso = consommation;
+    const origCout = coutUnitaire;
+    consommation = (...a) => { appelsConso++; return origConso(...a); };
+    coutUnitaire = (...a) => { appelsCout++; return origCout(...a); };
+    vueIdees();
+    // Vérifie aussi la branche sans contenant.
+    const sauvegarde = etat.contenants;
+    etat.contenants = [];
+    vueIdees();
+    etat.contenants = sauvegarde;
+    consommation = origConso;
+    coutUnitaire = origCout;
+    return { appelsConso, appelsCout };
+  })()`);
+  assert.equal(compteurs.appelsConso, 0);
+  assert.equal(compteurs.appelsCout, 0);
+});
+
 test('mise à jour : des données V2.19 se chargent sans perte', () => {
   const avant = donneesV219();
   const app = chargerApp(avant);
